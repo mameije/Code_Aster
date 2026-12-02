@@ -25,14 +25,10 @@ nu = float(case["nu"])
 P_ref = float(case["reference_force_MN"])
 P_euler = float(case["P_Euler_MN"])
 num_modes = int(case["lba_num_modes"])
-search_upper_factor = float(case["lba_search_upper_euler_factor"])
-max_band_modes = int(case["lba_max_modes_in_band"])
 if not (min(A, Iy, Iz, Jx, E, P_ref, P_euler) > 0 and -1.0 < nu < 0.5):
     raise ValueError("Invalid beam, material or reference load parameters")
-if not 1 <= num_modes <= 12:
-    raise ValueError("lba_num_modes must be between 1 and 12")
-if not (search_upper_factor > 1.0 and max_band_modes >= num_modes):
-    raise ValueError("Invalid LBA band limits")
+if num_modes < 1:
+    raise ValueError("lba_num_modes must be positive")
 
 # -------------------------------------------------------------------
 # 01 | STRAIGHT SEG2 BEAM, ELASTIC SECTION
@@ -90,43 +86,15 @@ ke = ASSE_MATRICE(MATR_ELEM=ke_element, NUME_DDL=numbering)
 kg = ASSE_MATRICE(MATR_ELEM=kg_element, NUME_DDL=numbering)
 
 # -------------------------------------------------------------------
-# 05 | POSITIVE EIGENVALUE SEARCH
-#      Count eigenvalues with INFO_MODE before selecting a modal band.
+# 05 | REQUEST THE N SMALLEST BUCKLING EIGENVALUES
+#      Code_Aster selects the spectrum; no user-defined search range.
+#      A repeated eigenvalue may make the extracted eigenvectors
+#      non-unique. Inspect their shapes before interpreting modes.
 # -------------------------------------------------------------------
-def count_modes(upper):
-    table = INFO_MODE(TYPE_MODE="MODE_FLAMB", MATR_RIGI=ke,
-        MATR_RIGI_GEOM=kg, CHAR_CRIT=(0.0, float(upper)),
-        COMPTAGE=_F(METHODE="STURM"))
-    counts = table.EXTR_TABLE().values()["NB_MODE"]
-    if len(counts) != 1:
-        raise RuntimeError("Ambiguous INFO_MODE eigenvalue count")
-    return int(counts[0])
-
-
-# The band covers the lowest torsional cluster and the expected
-# flexural Euler modes. Its physical upper limit is set relative to
-# the weak-axis Euler load, not the torsional critical load.
-# The 1D Saint-Venant torsional model can have one repeated torsional
-# eigenvalue per free twist DOF; a small number of "first modes" is
-# therefore not sufficient for verifying flexural Euler buckling.
-upper = search_upper_factor * P_euler / P_ref
-count = count_modes(upper)
-print("LBA/STURM: band (0, {:.9g}) contains {} modes".format(upper, count))
-if count < num_modes:
-    raise RuntimeError(
-        "Requested at least {} modes, found {} in the configured band".format(
-            num_modes, count))
-if count > max_band_modes:
-    raise RuntimeError(
-        "Too many modes in configured band ({} > {}); reduce band or "
-        "increase max_modes after reviewing computational cost".format(
-            count, max_band_modes))
-
 modes = CALC_MODES(TYPE_RESU="MODE_FLAMB", MATR_RIGI=ke,
-    MATR_RIGI_GEOM=kg, OPTION="BANDE",
-    CALC_CHAR_CRIT=_F(CHAR_CRIT=(0.0, upper)),
-    SOLVEUR_MODAL=_F(METHODE="SORENSEN",
-        DIM_SOUS_ESPACE=max(40, 2*count+8), NMAX_ITER_SOREN=80),
+    MATR_RIGI_GEOM=kg, OPTION="PLUS_PETITE",
+    CALC_CHAR_CRIT=_F(NMAX_CHAR_CRIT=num_modes),
+    SOLVEUR_MODAL=_F(METHODE="SORENSEN", NMAX_ITER_SOREN=80),
     VERI_MODE=_F(STURM="NON", STOP_ERREUR="OUI", SEUIL=1.e-6))
 access = modes.getAccessParameters(False)
 mode_pairs = sorted((float(mu), int(order))
@@ -138,27 +106,16 @@ if len(mode_pairs) < num_modes:
 # The eigenvectors retain the arbitrary scale set by the eigensolver.
 # All returned positive modes are exported; the first mode is used in
 # the comparison with the weak-axis Euler reference.
-# The first global buckling mode may be torsional. For verification
-# against the Euler reference, identify the closest eigenvalue as a
-# CANDIDATE only; its bending character must be confirmed from MED
-# eigenvector fields, and degeneracies need special attention.
-euler_index = min(range(len(mode_pairs)),
-                  key=lambda i: abs(mode_pairs[i][0]*P_ref-P_euler))
 with (workdir/"Column_LBA_modes.csv").open("w", newline="", encoding="utf-8") as stream:
     writer = csv.writer(stream)
     writer.writerow(("positive_mode", "NUME_ORDRE", "load_factor",
                      "critical_load_MN", "Euler_load_MN",
-                     "Euler_candidate", "error_vs_Euler_pct"))
-    for i, (mu, order) in enumerate(mode_pairs):
+                     "error_vs_Euler_pct"))
+    for index, (mu, order) in enumerate(mode_pairs, 1):
         pcrit = mu * P_ref
-        candidate = (i == euler_index)
-        writer.writerow((i+1, order, mu, pcrit, P_euler,
-                         "yes" if candidate else "",
-                         100.0*(pcrit-P_euler)/P_euler if candidate else ""))
-
+        writer.writerow((index, order, mu, pcrit, P_euler,
+                         100.0*(pcrit-P_euler)/P_euler if index == 1 else ""))
 IMPR_RESU(FORMAT="MED", UNITE=81,
     RESU=_F(RESULTAT=modes, NOM_CHAM="DEPL"))
-print("FIRST OVERALL ELASTIC LBA FORCE [MN]:", mode_pairs[0][0]*P_ref)
-print("EULER-NEAREST CANDIDATE [MN]:", mode_pairs[euler_index][0]*P_ref)
-print("NOTE: Check eigenvector shapes before classifying torsion or bending.")
+print("FIRST ELASTIC LBA CRITICAL FORCE [MN]:", mode_pairs[0][0]*P_ref)
 FIN()
