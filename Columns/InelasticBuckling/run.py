@@ -311,13 +311,13 @@ def summarize_lba(data: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=("preflight", "lba", "fiber", "figures", "all"),
-        default="all", help="Analytical preflight, elastic LA/LBA, plots, or full workflow")
+        default="all", help="Analytical preflight, elastic LA/LBA, multifiber verification, plots, or existing full workflow")
     parser.add_argument("--material", choices=("elastic", "rounded_steel", "all"),
         default="all", help="Inelastic FE analysis is not yet implemented")
     parser.add_argument("--mesh-index", type=int, default=None,
         help="One 1-based mesh index; omitted selects all configured meshes")
     parser.add_argument("--prepare-only", action="store_true",
-        help="Prepare LBA inputs without running Code_Aster")
+        help="Prepare LBA or elastic fiber inputs without running Code_Aster")
     parser.add_argument("--aster", default="run_aster",
         help="Native Code_Aster launcher (default: run_aster)")
     args = parser.parse_args()
