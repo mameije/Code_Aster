@@ -78,8 +78,15 @@ def load_parameters() -> dict:
         raise ValueError("mesh_sizes_m must be nonempty and distinct")
     for size in sizes:
         positive(size, "mesh_sizes_m item")
-    if type(data.get("lba_num_modes")) is not int or not 1 <= data["lba_num_modes"] <= 12:
-        raise ValueError("lba_num_modes must be an integer from 1 to 12")
+    if type(data.get("lba_num_modes")) is not int or not 1 <= data["lba_num_modes"] <= 128:
+        raise ValueError("lba_num_modes must be an integer from 1 to 128")
+    positive(data.get("lba_search_upper_euler_factor"), "lba_search_upper_euler_factor")
+    if data["lba_search_upper_euler_factor"] <= 1.0:
+        raise ValueError("lba_search_upper_euler_factor must be greater than one")
+    if type(data.get("lba_max_modes_in_band")) is not int or not (
+        data["lba_num_modes"] <= data["lba_max_modes_in_band"] <= 512
+    ):
+        raise ValueError("lba_max_modes_in_band must cover requested modes")
     positive(data.get("reference_force_MN"), "reference_force_MN")
     resources = data.get("lba_resources", {})
     for key in ("ncpus", "mpi_nbcpu", "memory_limit_MB", "time_limit_s"):
@@ -225,6 +232,8 @@ def prepare_lba(data: dict, index: int) -> tuple[Path, str]:
         "P_Euler_MN": math.pi**2 * material["E_MN_m2"] * g["I_buckling_m4"]
                       / g["effective_length_m"]**2,
         "lba_num_modes": data["lba_num_modes"],
+        "lba_search_upper_euler_factor": data["lba_search_upper_euler_factor"],
+        "lba_max_modes_in_band": data["lba_max_modes_in_band"],
         "length_m": g["physical_length_m"],
     }
     (folder/"case.json").write_text(json.dumps(case, indent=2)+"\n", encoding="utf-8")
@@ -284,21 +293,35 @@ def summarize_lba(data: dict) -> None:
             modes = list(csv.DictReader(stream))
         if not modes:
             continue
-        load = float(modes[0]["critical_load_MN"])
+        # A torsional mode can precede the Euler bending mode.
+        # Preserve the true first global eigenvalue, but use the
+        # Euler-nearest candidate for the specific flexural comparison.
+        if "Euler_candidate" not in modes[0]:
+            raise RuntimeError(
+                f"Old LBA CSV format in {folder}; rerun with the updated .comm"
+            )
+        candidates = [row for row in modes if row["Euler_candidate"] == "yes"]
+        if len(candidates) != 1:
+            raise ValueError(f"Expected one Euler candidate in {folder}")
+        first_global = float(modes[0]["critical_load_MN"])
+        euler_nearest = float(candidates[0]["critical_load_MN"])
         reference = float(case["P_Euler_MN"])
         rows.append({
             "mesh": f"M{index:02d}", "nominal_size_m": mesh["nominal_size_m"],
             "actual_size_m": mesh["actual_size_m"],
             "elements": mesh["num_elements"],
-            "first_mode_load_factor": modes[0]["load_factor"],
-            "first_critical_load_MN": load, "Euler_load_MN": reference,
-            "error_vs_Euler_pct": 100*(load-reference)/reference,
-            "change_from_previous_pct": "",
+            "num_positive_modes": len(modes),
+            "first_global_critical_load_MN": first_global,
+            "Euler_candidate_positive_mode": candidates[0]["positive_mode"],
+            "Euler_candidate_load_MN": euler_nearest,
+            "Euler_load_MN": reference,
+            "Euler_candidate_error_pct": 100*(euler_nearest-reference)/reference,
+            "candidate_change_from_previous_pct": "",
         })
     for i in range(1, len(rows)):
-        previous = rows[i-1]["first_critical_load_MN"]
-        current = rows[i]["first_critical_load_MN"]
-        rows[i]["change_from_previous_pct"] = 100*(current-previous)/current
+        previous = rows[i-1]["Euler_candidate_load_MN"]
+        current = rows[i]["Euler_candidate_load_MN"]
+        rows[i]["candidate_change_from_previous_pct"] = 100*(current-previous)/current
     if rows:
         target = ROOT/"results"/"lba"/"convergence.csv"
         target.parent.mkdir(parents=True, exist_ok=True)
