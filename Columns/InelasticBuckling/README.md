@@ -184,8 +184,9 @@ python3 run.py --stage all --material all
 As in Verification, omitting `--mesh-index` selects all meshes.
 `--prepare-only` is restricted to `lba`, and `--aster CMD` selects a
 solver launcher (default `run_aster`). The `lba` and `all` stages
-accept `--material elastic` or `--material all`; the latter includes
-the rounded-steel **analytical** preflight, not an inelastic FE solve.
+accept `--material elastic` or `--material all`. For `lba`, either
+selection runs **only elastic FE**. For `all`, the latter also generates
+the rounded-steel **analytical** reference, not an inelastic FE solve.
 For rounded steel alone, use `--stage preflight`.
 
 Generated outputs are under ignored `results/`. For each LBA mesh,
