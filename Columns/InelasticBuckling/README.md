@@ -224,7 +224,7 @@ parameterized in `fiber_section` within `parameters.json`.
 For $k=1,\ldots,n_f$, fiber coordinates are $(y_k,z_k)$ and the
 associated positive area weight is $A_k$. The integrated properties are
 
-$
+$$
 \begin{array}{rl}
 A_f&=\displaystyle\sum_{k=1}^{n_f}A_k\\[8pt]
 I_{y,f}&=\displaystyle\sum_{k=1}^{n_f}A_kz_k^2\\[8pt]
@@ -232,7 +232,7 @@ I_{z,f}&=\displaystyle\sum_{k=1}^{n_f}A_ky_k^2\\[8pt]
 S_y&=\displaystyle\sum_{k=1}^{n_f}A_ky_k\\[8pt]
 S_z&=\displaystyle\sum_{k=1}^{n_f}A_kz_k
 \end{array}
-$
+$$
 
 The preflight checks the relative differences from the independent
 tabulated values, and checks that $S_y$ and $S_z$ vanish. The current
@@ -258,13 +258,13 @@ analytical reference using the **integrated** fiber properties.
 The tests use small forces and moments, so the finite-rotation
 response should approach the following linear-elastic limits:
 
-$
+$$
 \begin{array}{rl}
 |u_x(L)|&=\dfrac{P_{\mathrm a}L}{EA_f}\\[9pt]
 |\theta_y(L)|&=\dfrac{M_yL}{3EI_{y,f}}\\[9pt]
 |\theta_z(L)|&=\dfrac{M_zL}{3EI_{z,f}}
 \end{array}
-$
+$$
 
 The two bending expressions apply to a simply-supported beam under
 a **single applied end couple at END_B**, not uniform curvature
