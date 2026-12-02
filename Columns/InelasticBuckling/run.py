@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analytical preflight for the HEB 200 InelasticBuckling example.
 
-The elastic LA/LBA stage is prepared but has not been solver-verified. It evaluates analytical Euler / rounded-steel references and prepares/runs
+The elastic LA/LBA stage and separate POU_D_EM fiber checks are available. It evaluates analytical Euler / rounded-steel references and prepares/runs
 native elastic LA/LBA. Inelastic FE is not implemented yet.
 
 Usage:
@@ -10,6 +10,8 @@ Usage:
     python3 run.py --stage figures --material all
     python3 run.py --stage lba --material elastic --mesh-index 1 --prepare-only
     python3 run.py --stage lba --material elastic
+    python3 run.py --stage fiber --material elastic --mesh-index 1 --prepare-only
+    python3 run.py --stage fiber --material elastic --mesh-index 1
     python3 run.py --stage all --material all
 
 The --stage and --material options follow the conventions of CodeAster-Verification.
@@ -308,7 +310,7 @@ def summarize_lba(data: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("preflight", "lba", "figures", "all"),
+    parser.add_argument("--stage", choices=("preflight", "lba", "fiber", "figures", "all"),
         default="all", help="Analytical preflight, elastic LA/LBA, plots, or full workflow")
     parser.add_argument("--material", choices=("elastic", "rounded_steel", "all"),
         default="all", help="Inelastic FE analysis is not yet implemented")
@@ -323,12 +325,19 @@ def main() -> None:
     sizes = data["mesh_sizes_m"]
     if args.mesh_index is not None and not 1 <= args.mesh_index <= len(sizes):
         parser.error(f"mesh-index must be between 1 and {len(sizes)}")
-    if args.prepare_only and args.stage != "lba":
-        parser.error("--prepare-only is available only with --stage lba")
+    if args.prepare_only and args.stage not in ("lba", "fiber"):
+        parser.error("--prepare-only is available only with --stage lba or fiber")
     if args.stage == "preflight" and args.mesh_index is not None:
         parser.error("--mesh-index does not apply to preflight")
     if args.stage in ("lba", "all") and args.material == "rounded_steel":
         parser.error("Inelastic FE is not implemented; use --stage preflight for rounded_steel")
+    if args.stage == "fiber":
+        if args.material != "elastic":
+            parser.error("The POU_D_EM fiber stage currently supports only --material elastic")
+        from fiber_elastic import run_fiber
+        run_fiber(data, args.mesh_index, args.prepare_only, args.aster,
+                  geometry(data)["physical_length_m"])
+        return
     materials = ("elastic", "rounded_steel") if args.material == "all" else (args.material,)
     if args.stage in ("preflight", "all"):
         for material in materials:
