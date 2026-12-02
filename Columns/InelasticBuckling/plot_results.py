@@ -108,12 +108,10 @@ def draw_lba_convergence() -> None:
     import matplotlib.pyplot as plt
 
     x = [float(row["actual_size_m"]) for row in rows]
-    first_global = [float(row["first_global_critical_load_MN"]) for row in rows]
-    euler_candidate = [float(row["Euler_candidate_load_MN"]) for row in rows]
+    y = [float(row["first_critical_load_MN"]) for row in rows]
     euler = float(rows[0]["Euler_load_MN"])
     fig, ax = plt.subplots(figsize=(6.6, 4.7))
-    ax.plot(x, first_global, "o-", label="First global buckling eigenvalue")
-    ax.plot(x, euler_candidate, "s-", label="Euler-nearest mode (shape not yet verified)")
+    ax.plot(x, y, "o-", label="First positive Code_Aster mode")
     ax.axhline(euler, ls="--", label="Elastic Euler reference")
     ax.set_xlabel("Actual beam-element size (m)")
     ax.set_ylabel("First critical load (MN)")
