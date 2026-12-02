@@ -1,0 +1,35 @@
+{
+  "case_id": "InelasticBuckling",
+  "units": "MN-m-s",
+  "section": {
+    "name": "HEB 200",
+    "area_m2": 0.007808,
+    "Iy_m4": 0.00005696,
+    "Iz_m4": 0.00002003,
+    "buckling_axis": "weak"
+  },
+  "geometry": {
+    "effective_slenderness": 50.0,
+    "effective_length_factor": 1.0,
+    "end_conditions": "pinned-pinned"
+  },
+  "material": {
+    "selected": "rounded_steel",
+    "E_MN_m2": 200000.0,
+    "nu": 0.3,
+    "reference_stress_MN_m2": 250.0,
+    "models": {
+      "elastic": {
+        "type": "elastic"
+      },
+      "rounded_steel": {
+        "type": "ramberg_osgood",
+        "offset_plastic_strain": 0.002,
+        "exponent": 10.0,
+        "first_traction_stress_ratio": 0.2,
+        "last_traction_stress_ratio": 1.6,
+        "traction_points": 401
+      }
+    }
+  }
+}
