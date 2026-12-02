@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Analytical preflight for the HEB 200 InelasticBuckling example.
 
-The solver stages are not implemented yet. This program only evaluates
-elastic Euler references and a constitutively smooth steel model.
+The elastic LA/LBA stage is prepared but has not been solver-verified. It evaluates analytical Euler / rounded-steel references and prepares/runs
+native elastic LA/LBA. Inelastic FE is not implemented yet.
 
 Usage:
     python3 run.py --stage preflight --material all
     python3 run.py --stage preflight --material rounded_steel
     python3 run.py --stage figures --material all
+    python3 run.py --stage lba --material elastic --mesh-index 1 --prepare-only
+    python3 run.py --stage lba --material elastic
     python3 run.py --stage all --material all
 
 The --stage and --material options follow the conventions of CodeAster-Verification.
-At present, `all` means only the implemented analytical stages, not Code_Aster.
+The `all` stage now includes elastic LA/LBA and therefore requires Code_Aster.
 """
 from __future__ import annotations
 
@@ -40,7 +42,7 @@ def load_parameters() -> dict:
     if data.get("units") != "MN-m-s":
         raise ValueError("Only the MN-m-s unit system is supported")
     s, g, m = data["section"], data["geometry"], data["material"]
-    for key in ("area_m2", "Iy_m4", "Iz_m4"):
+    for key in ("area_m2", "Iy_m4", "Iz_m4", "Jx_m4"):
         positive(s[key], f"section.{key}")
     if s["buckling_axis"] not in ("weak", "strong"):
         raise ValueError("section.buckling_axis must be weak or strong")
@@ -71,6 +73,18 @@ def load_parameters() -> dict:
         raise ValueError("The traction tabulation must straddle the reference stress")
     if type(r["traction_points"]) is not int or r["traction_points"] < 20:
         raise ValueError("traction_points must be an integer of at least 20")
+    sizes = data.get("mesh_sizes_m")
+    if not isinstance(sizes, list) or not sizes or len(sizes) != len(set(sizes)):
+        raise ValueError("mesh_sizes_m must be nonempty and distinct")
+    for size in sizes:
+        positive(size, "mesh_sizes_m item")
+    if type(data.get("lba_num_modes")) is not int or not 1 <= data["lba_num_modes"] <= 12:
+        raise ValueError("lba_num_modes must be an integer from 1 to 12")
+    positive(data.get("reference_force_MN"), "reference_force_MN")
+    resources = data.get("lba_resources", {})
+    for key in ("ncpus", "mpi_nbcpu", "memory_limit_MB", "time_limit_s"):
+        if type(resources.get(key)) is not int or resources[key] < 1:
+            raise ValueError(f"lba_resources.{key} must be a positive integer")
     return data
 
 
@@ -183,26 +197,160 @@ def run_preflight(data: dict, selected: str) -> None:
           f"P_t,analytical={payload['tangent_bifurcation_load_MN']:.6f} MN")
 
 
+
+def prepare_lba(data: dict, index: int) -> tuple[Path, str]:
+    """Prepare an isolated elastic LA/LBA job without running the solver."""
+    import hashlib
+    import shutil
+    from generate_mesh import generate_mesh
+
+    folder = ROOT / "results" / "lba" / f"M{index:02d}"
+    # Only the explicitly selected mesh folder is replaced.
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    g = geometry(data)
+    size = data["mesh_sizes_m"][index-1]
+    mesh = generate_mesh(folder/"column.mail", g["physical_length_m"], size)
+    (folder/"mesh.json").write_text(json.dumps(mesh, indent=2)+"\n", encoding="utf-8")
+    section, material = data["section"], data["material"]
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
+    case = {
+        "case_id": data["case_id"], "units": data["units"], "material": "elastic",
+        "mesh_index": index, "parameters_sha256": digest,
+        "A_m2": section["area_m2"], "Iy_m4": section["Iy_m4"],
+        "Iz_m4": section["Iz_m4"], "Jx_m4": section["Jx_m4"],
+        "E_MN_m2": material["E_MN_m2"], "nu": material["nu"],
+        "reference_force_MN": data["reference_force_MN"],
+        "P_Euler_MN": math.pi**2 * material["E_MN_m2"] * g["I_buckling_m4"]
+                      / g["effective_length_m"]**2,
+        "lba_num_modes": data["lba_num_modes"],
+        "length_m": g["physical_length_m"],
+    }
+    (folder/"case.json").write_text(json.dumps(case, indent=2)+"\n", encoding="utf-8")
+    command = "Column_LA_LBA"
+    shutil.copy2(ROOT/(command+".comm"), folder/(command+".comm"))
+    resources = data["lba_resources"]
+    export = (
+        f"P time_limit {resources['time_limit_s']}\n"
+        f"P memory_limit {resources['memory_limit_MB']}\n"
+        f"P ncpus {resources['ncpus']}\n"
+        f"P mpi_nbcpu {resources['mpi_nbcpu']}\n"
+        f"F comm {command}.comm D 1\n"
+        f"F mess {command}.mess R 6\n"
+        "F rmed Column_LA.med R 80\n"
+        "F rmed Column_LBA.med R 81\n"
+    )
+    (folder/(command+".export")).write_text(export, encoding="utf-8")
+    print(f"PREPARED: {folder} | {mesh['num_elements']} SEG2 elements", flush=True)
+    return folder, command
+
+
+def execute_lba(folder: Path, command: str, solver: str) -> None:
+    """Execute native Code_Aster and require a resulting mode table."""
+    import shutil
+    import subprocess
+    program = shutil.which(solver) or (solver if Path(solver).is_file() else None)
+    if program is None:
+        raise FileNotFoundError(f"Cannot find Code_Aster launcher: {solver}")
+    logfile = folder/(command+".log")
+    with logfile.open("w", encoding="utf-8") as stream:
+        status = subprocess.run([program, command+".export"], cwd=folder,
+            stdout=stream, stderr=subprocess.STDOUT, check=False).returncode
+    if status:
+        raise RuntimeError(f"run_aster exited with {status}; inspect {logfile}")
+    output = folder/"Column_LBA_modes.csv"
+    if not output.is_file() or output.stat().st_size == 0:
+        raise RuntimeError(f"Missing buckling modes after solver run: {output}")
+    print(f"LBA SUCCESS: {output}", flush=True)
+
+
+def summarize_lba(data: dict) -> None:
+    """Build a table from completed meshes with matching physical parameters."""
+    import hashlib
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
+    rows = []
+    for index in range(1, len(data["mesh_sizes_m"])+1):
+        folder = ROOT/"results"/"lba"/f"M{index:02d}"
+        paths = (folder/"case.json", folder/"mesh.json", folder/"Column_LBA_modes.csv")
+        if any(not item.is_file() for item in paths):
+            continue
+        case = json.loads(paths[0].read_text(encoding="utf-8"))
+        if case.get("parameters_sha256") != digest:
+            print(f"SKIPPED: old configuration in {folder}")
+            continue
+        mesh = json.loads(paths[1].read_text(encoding="utf-8"))
+        with paths[2].open(newline="", encoding="utf-8") as stream:
+            modes = list(csv.DictReader(stream))
+        if not modes:
+            continue
+        load = float(modes[0]["critical_load_MN"])
+        reference = float(case["P_Euler_MN"])
+        rows.append({
+            "mesh": f"M{index:02d}", "nominal_size_m": mesh["nominal_size_m"],
+            "actual_size_m": mesh["actual_size_m"],
+            "elements": mesh["num_elements"],
+            "first_mode_load_factor": modes[0]["load_factor"],
+            "first_critical_load_MN": load, "Euler_load_MN": reference,
+            "error_vs_Euler_pct": 100*(load-reference)/reference,
+            "change_from_previous_pct": "",
+        })
+    for i in range(1, len(rows)):
+        previous = rows[i-1]["first_critical_load_MN"]
+        current = rows[i]["first_critical_load_MN"]
+        rows[i]["change_from_previous_pct"] = 100*(current-previous)/current
+    if rows:
+        target = ROOT/"results"/"lba"/"convergence.csv"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_csv(target, list(rows[0]), rows)
+        print(f"CONVERGENCE: {len(rows)} numerical meshes | {target}", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("preflight", "figures", "all"),
-                        default="all", help=(
-                            "preflight: analytical references and constitutive table; "
-                            "figures: plots from existing analytical results; "
-                            "all: the two implemented analytical stages (no FE solver)"))
+    parser.add_argument("--stage", choices=("preflight", "lba", "figures", "all"),
+        default="all", help="Analytical preflight, elastic LA/LBA, plots, or full workflow")
     parser.add_argument("--material", choices=("elastic", "rounded_steel", "all"),
-                        default="all", help="Material model(s) to evaluate")
+        default="all", help="Inelastic FE analysis is not yet implemented")
+    parser.add_argument("--mesh-index", type=int, default=None,
+        help="One 1-based mesh index; omitted selects all configured meshes")
+    parser.add_argument("--prepare-only", action="store_true",
+        help="Prepare LBA inputs without running Code_Aster")
+    parser.add_argument("--aster", default="run_aster",
+        help="Native Code_Aster launcher (default: run_aster)")
     args = parser.parse_args()
     data = load_parameters()
+    sizes = data["mesh_sizes_m"]
+    if args.mesh_index is not None and not 1 <= args.mesh_index <= len(sizes):
+        parser.error(f"mesh-index must be between 1 and {len(sizes)}")
+    if args.prepare_only and args.stage != "lba":
+        parser.error("--prepare-only is available only with --stage lba")
+    if args.stage == "preflight" and args.mesh_index is not None:
+        parser.error("--mesh-index does not apply to preflight")
+    if args.stage in ("lba", "all") and args.material == "rounded_steel":
+        parser.error("Inelastic FE is not implemented; use --stage preflight for rounded_steel")
     materials = ("elastic", "rounded_steel") if args.material == "all" else (args.material,)
     if args.stage in ("preflight", "all"):
-        for selected in materials:
-            run_preflight(data, selected)
+        for material in materials:
+            run_preflight(data, material)
+    if args.stage in ("lba", "all"):
+        import shutil
+        if not args.prepare_only and not (shutil.which(args.aster) or Path(args.aster).is_file()):
+            parser.error(f"Code_Aster launcher {args.aster!r} not found; "
+                         "activate aster-mpi or use --prepare-only")
+        indices = range(1, len(sizes)+1) if args.mesh_index is None else (args.mesh_index,)
+        for index in indices:
+            folder, command = prepare_lba(data, index)
+            if not args.prepare_only:
+                execute_lba(folder, command, args.aster)
+        if not args.prepare_only:
+            summarize_lba(data)
     if args.stage in ("figures", "all"):
-        # Figures, as in Verification, are postprocessing only and never
-        # invoke Code_Aster or remove an existing numerical result.
-        from plot_results import draw_figures
+        if args.mesh_index is not None:
+            print("NOTE: figures compare all available completed meshes")
+        from plot_results import draw_figures, draw_lba_convergence
         draw_figures(data, materials)
+        draw_lba_convergence()
 
 
 if __name__ == "__main__":
