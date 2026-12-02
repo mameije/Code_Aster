@@ -6,18 +6,19 @@
     "area_m2": 0.007808,
     "Iy_m4": 0.00005696,
     "Iz_m4": 0.00002003,
-    "buckling_axis": "weak"
+    "buckling_axis": "weak",
+    "Jx_m4": 5.959e-7
   },
   "geometry": {
-    "effective_slenderness": 50.0,
-    "effective_length_factor": 1.0,
+    "effective_slenderness": 50,
+    "effective_length_factor": 1,
     "end_conditions": "pinned-pinned"
   },
   "material": {
     "selected": "rounded_steel",
-    "E_MN_m2": 200000.0,
+    "E_MN_m2": 200000,
     "nu": 0.3,
-    "reference_stress_MN_m2": 250.0,
+    "reference_stress_MN_m2": 250,
     "models": {
       "elastic": {
         "type": "elastic"
@@ -25,11 +26,25 @@
       "rounded_steel": {
         "type": "ramberg_osgood",
         "offset_plastic_strain": 0.002,
-        "exponent": 10.0,
+        "exponent": 10,
         "first_traction_stress_ratio": 0.2,
         "last_traction_stress_ratio": 1.6,
         "traction_points": 401
       }
     }
+  },
+  "mesh_sizes_m": [
+    0.25,
+    0.125,
+    0.0625,
+    0.03125
+  ],
+  "lba_num_modes": 4,
+  "reference_force_MN": 1,
+  "lba_resources": {
+    "ncpus": 1,
+    "mpi_nbcpu": 1,
+    "memory_limit_MB": 2048,
+    "time_limit_s": 3600
   }
 }
