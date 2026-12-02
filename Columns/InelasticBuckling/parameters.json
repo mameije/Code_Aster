@@ -39,14 +39,12 @@
     0.0625,
     0.03125
   ],
-  "lba_num_modes": 12,
+  "lba_num_modes": 4,
   "reference_force_MN": 1,
   "lba_resources": {
     "ncpus": 1,
     "mpi_nbcpu": 1,
     "memory_limit_MB": 2048,
     "time_limit_s": 3600
-  },
-  "lba_search_upper_euler_factor": 3,
-  "lba_max_modes_in_band": 128
+  }
 }
