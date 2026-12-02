@@ -158,7 +158,7 @@ At the effective slenderness $L/r_{\mathrm{weak}}=50$, the simplified
 Saint-Venant beam formulation predicts a torsional eigenvalue smaller
 than the weak-axis Euler flexural eigenvalue:
 
-$
+$$
 \begin{array}{rl}
 r_0^2&=\dfrac{I_y+I_z}{A}\\[8pt]
 G&=\dfrac{E}{2(1+\nu)}\\[8pt]
@@ -168,7 +168,7 @@ P_{\mathrm T}&=\dfrac{GJ}{r_0^2}
 P_{\mathrm E}&=\dfrac{\pi^2EI_{\mathrm{weak}}}{L^2}
 =6.16494969309646\,\mathrm{MN}
 \end{array}
-$
+$$
 
 In the first computed M01 spectrum, ten eigenvalues coincide with
 $P_{\mathrm T}$ and the eleventh is
@@ -186,10 +186,10 @@ the number of coincident torsional modes can increase.
 To preserve the modes **without constraining torsion**, the
 eigenvalue search band extends to a configurable multiple of Euler:
 
-$
+$$
 0<\mu<\mu_{\max},\qquad
 \mu_{\max}=3\,\dfrac{P_{\mathrm E}}{P_{\mathrm{ref}}}.
-$
+$$
 
 The new setting `lba_num_modes=12` is a **minimum mode count
 within the band**, not a fixed number of exported eigenvectors.
