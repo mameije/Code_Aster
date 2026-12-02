@@ -201,12 +201,136 @@ preparation have been tested, but the new `.comm` has **not**
 been executed in Code_Aster yet. No numerical buckling value or
 mesh-convergence verification is claimed.
 
+## Elastic multifiber beam verification (new development stage)
+
+The existing `lba` stage remains a **POU_D_E** beam problem. This new,
+independent `fiber` stage uses **POU_D_EM**, with the same pinned-pinned
+supports, section dimensions, $L/r_{\mathrm{weak}}=50$, and beam meshes.
+The elastic fibers are assigned through `DEFI_GEOM_FIBRE`,
+`DEFI_COMPOR(MULTIFIBRE=... RELATION='ELAS')`, and
+`STAT_NON_LINE(COMPORTEMENT=... RELATION='MULTIFIBRE',
+DEFORMATION='GROT_GDEP')`.
+
+### Reconstructed HEB 200 section
+
+The point-fiber quadrature is a direct, dependency-free transcription of
+the archived `Columna1.comm` formulation: two flanges, a web and four
+interior circular fillets. Quadrature uses two Gauss points in each
+rectangular direction and four longitudinal Gauss points in every
+fillet band. The initial settings produce **624 integration fibers**.
+All geometrical dimensions and quadrature subdivisions are explicitly
+parameterized in `fiber_section` within `parameters.json`.
+
+For $k=1,\ldots,n_f$, fiber coordinates are $(y_k,z_k)$ and the
+associated positive area weight is $A_k$. The integrated properties are
+
+$
+\begin{array}{rl}
+A_f&=\displaystyle\sum_{k=1}^{n_f}A_k\\[8pt]
+I_{y,f}&=\displaystyle\sum_{k=1}^{n_f}A_kz_k^2\\[8pt]
+I_{z,f}&=\displaystyle\sum_{k=1}^{n_f}A_ky_k^2\\[8pt]
+S_y&=\displaystyle\sum_{k=1}^{n_f}A_ky_k\\[8pt]
+S_z&=\displaystyle\sum_{k=1}^{n_f}A_kz_k
+\end{array}
+$
+
+The preflight checks the relative differences from the independent
+tabulated values, and checks that $S_y$ and $S_z$ vanish. The current
+pure-Python check reproduces:
+
+| Property | Integrated | Difference from tabulated |
+| --- | ---: | ---: |
+| Number of fibers | 624 | — |
+| Area, $A_f$ | 0.007808029814 m² | +0.000382 % |
+| $I_{y,f}$ | 0.00005696107869 m⁴ | +0.001894 % |
+| $I_{z,f}$ | 0.00002003364025 m⁴ | +0.018174 % |
+
+The Gauss weights and locations are exported to
+`results/fiber/Mxx/section_fibers.csv`, suitable for inspection
+and future visualization of the section in ParaView.
+
+### Three independent small-load elastic tests
+
+The test beam retains the original boundary conditions
+(`DX=DY=DZ=DRX=0` at END_A, `DY=DZ=0` at END_B).
+Each test has its own `STAT_NON_LINE` solution and an explicit
+analytical reference using the **integrated** fiber properties.
+The tests use small forces and moments, so the finite-rotation
+response should approach the following linear-elastic limits:
+
+$
+\begin{array}{rl}
+|u_x(L)|&=\dfrac{P_{\mathrm a}L}{EA_f}\\[9pt]
+|\theta_y(L)|&=\dfrac{M_yL}{3EI_{y,f}}\\[9pt]
+|\theta_z(L)|&=\dfrac{M_zL}{3EI_{z,f}}
+\end{array}
+$
+
+The two bending expressions apply to a simply-supported beam under
+a **single applied end couple at END_B**, not uniform curvature
+or four-point bending. They are therefore not equivalent to $ML/(EI)$.
+
+The initial verification loads are
+$P_{\mathrm a}=0.01\,\mathrm{MN}$ and
+$M_y=M_z=0.001\,\mathrm{MN\,m}$.
+The three runs are named `axial`, `bending_y`, and `bending_z`.
+The reference values for $L/r=50$ are approximately:
+
+| Test | Measured END_B component | Absolute reference |
+| --- | --- | ---: |
+| Axial compression | `DX` | $1.621695\times10^{-5}\,\mathrm m$ |
+| Bending about Y | `DRY` | $7.409879\times10^{-5}\,\mathrm{rad}$ |
+| Bending about Z | `DRZ` | $2.106830\times10^{-4}\,\mathrm{rad}$ |
+
+### Verification-style commands
+
+To prepare the three elastic test inputs without invoking Code_Aster:
+
+```bash
+python3 run.py --stage fiber --material elastic --mesh-index 1 --prepare-only
+```
+
+To run all three M01 elastic test cases:
+
+```bash
+python3 run.py --stage fiber --material elastic --mesh-index 1
+```
+
+Omitting `--mesh-index` selects all four configured beam meshes.
+The standard `--aster CMD` launcher override also works.
+The `fiber` stage currently supports **only elastic** material;
+requesting another material gives an explicit error rather than
+silently substituting elastic properties.
+
+The three cases write independent results into
+`results/fiber/Mxx/{axial,bending_y,bending_z}/`.
+The numerical `validation.csv` is assembled only after all three
+solver runs finish successfully. Each solver run is expected to write
+a `Column_Fiber_Elastic.med` file containing displacements and
+integration-point stresses. Existing `lba` runs, their outputs,
+and the current `--stage all` workflow remain unchanged.
+
+**Validation status:** the pure-Python fiber integration and
+input preparation have been checked on all four meshes.
+**Code_Aster 18.1.8 has not yet been run on the new POU_D_EM test.**
+The nonlinear solver instructions, output field availability, and
+reported numerical errors still require testing in the target
+environment. In particular, this stage does not yet verify a
+geometrically nonlinear buckling trajectory, and it does not
+add any constitutive plasticity.
+
+Future work can keep the same geometry and swap the fiber
+constitutive relation in `DEFI_COMPOR` for a selected
+elastoplastic law after validating elastic performance.
+
+---
+
 ## Planned FE implementation
 
 1. Execute the prepared elastic `POU_D_E` LBA and check the first critical
    load, mode orientation and mesh convergence.
-2. Reuse and verify `POU_D_EM` integration fibers, area and bending moments
-   of inertia from the old `Columna1.comm`.
+2. Validate the newly prepared elastic `POU_D_EM` axial and bending cases
+   against the explicit fiber-section references.
 3. Verify one-fiber and cross-section stress–strain response, unloading and
    positive hardening under uniaxial compression.
 4. Follow straight compressed states, lateral perturbations and deflected paths
