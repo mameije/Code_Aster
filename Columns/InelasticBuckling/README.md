@@ -152,60 +152,6 @@ Four nominal element sizes are specified in `parameters.json`.
 Each mesh uses its own `results/lba/Mxx/` directory. Rerunning one
 mesh replaces only its directory, not the others.
 
-### Torsional eigenvalues and flexural Euler reference
-
-At the effective slenderness $L/r_{\mathrm{weak}}=50$, the simplified
-Saint-Venant beam formulation predicts a torsional eigenvalue smaller
-than the weak-axis Euler flexural eigenvalue:
-
-$$
-\begin{array}{rl}
-r_0^2&=\dfrac{I_y+I_z}{A}\\[8pt]
-G&=\dfrac{E}{2(1+\nu)}\\[8pt]
-P_{\mathrm T}&=\dfrac{GJ}{r_0^2}
-=\dfrac{GJA}{I_y+I_z}
-=4.64874279376942\,\mathrm{MN}\\[8pt]
-P_{\mathrm E}&=\dfrac{\pi^2EI_{\mathrm{weak}}}{L^2}
-=6.16494969309646\,\mathrm{MN}
-\end{array}
-$$
-
-In the first computed M01 spectrum, ten eigenvalues coincide with
-$P_{\mathrm T}$ and the eleventh is
-$6.16503267089020\,\mathrm{MN}$. This is strong evidence for
-torsional eigenvalues followed by the Euler flexural mode; a definitive
-mode classification still requires viewing the MED eigenvectors.
-The simple beam does not include restrained-warping torsional stiffness
-for an open HEB section.
-
-The repeated torsional eigenvalue is associated with the free
-discrete twist DOFs: a mesh of $n$ SEG2 elements has $n+1$ twist
-DOFs and one is restrained at END_A. Thus, as the mesh is refined,
-the number of coincident torsional modes can increase.
-
-To preserve the modes **without constraining torsion**, the
-eigenvalue search band extends to a configurable multiple of Euler:
-
-$$
-0<\mu<\mu_{\max},\qquad
-\mu_{\max}=3\,\dfrac{P_{\mathrm E}}{P_{\mathrm{ref}}}.
-$$
-
-The new setting `lba_num_modes=12` is a **minimum mode count
-within the band**, not a fixed number of exported eigenvectors.
-`lba_max_modes_in_band=128` limits the requested modal problem.
-For the four configured meshes, the expected torsional mode
-multiplicities are approximately 10, 20, 41 and 81. Actual numbers
-will be established by Code_Aster.
-
-`Column_LBA_modes.csv` reports all positive eigenvalues in the
-band. The **first global** load and the **Euler-nearest candidate**
-are kept separate. The candidate is chosen by minimizing
-$|P_{\mathrm{cr},i}-P_{\mathrm E}|$ and must be classified from its
-mode shape before calling it a verified flexural mode. The
-convergence table and plot display both values; only the
-Euler-nearest candidate is compared with the Euler formula.
-
 ### Commands
 
 ```bash
@@ -248,8 +194,7 @@ Generated outputs are under ignored `results/`. For each LBA mesh,
 `.export` are prepared; after a successful Code_Aster solve, the
 `Column_LBA_modes.csv`, MED and solver logs become available.
 A numerical convergence table excludes runs with a different
-configuration signature and distinguishes first global and Euler-nearest
-candidate eigenvalues.
+configuration signature.
 
 **Validation boundary:** standalone Python preflight and mesh
 preparation have been tested, but the new `.comm` has **not**
