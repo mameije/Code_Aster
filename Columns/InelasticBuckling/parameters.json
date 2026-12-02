@@ -6,8 +6,8 @@
     "area_m2": 0.007808,
     "Iy_m4": 0.00005696,
     "Iz_m4": 0.00002003,
-    "buckling_axis": "weak",
-    "Jx_m4": 5.959e-7
+    "Jx_m4": 5.959e-7,
+    "buckling_axis": "weak"
   },
   "geometry": {
     "effective_slenderness": 50,
@@ -15,33 +15,34 @@
     "end_conditions": "pinned-pinned"
   },
   "material": {
-    "selected": "rounded_steel",
+    "selected": "elastic",
     "E_MN_m2": 200000,
-    "nu": 0.3,
-    "reference_stress_MN_m2": 250,
-    "models": {
-      "elastic": {
-        "type": "elastic"
-      },
-      "rounded_steel": {
-        "type": "ramberg_osgood",
-        "offset_plastic_strain": 0.002,
-        "exponent": 10,
-        "first_traction_stress_ratio": 0.2,
-        "last_traction_stress_ratio": 1.6,
-        "traction_points": 401
-      }
-    }
+    "nu": 0.3
   },
-  "mesh_sizes_m": [
-    0.25,
-    0.125,
-    0.0625,
-    0.03125
+  "fiber_section": {
+    "width_m": 0.2,
+    "height_m": 0.2,
+    "flange_thickness_m": 0.015,
+    "web_thickness_m": 0.009,
+    "root_radius_m": 0.018,
+    "flange_width_subdivisions": 10,
+    "flange_thickness_subdivisions": 3,
+    "web_height_subdivisions": 16,
+    "fillet_bands": 8,
+    "relative_area_tolerance": 0.005,
+    "relative_inertia_tolerance": 0.005
+  },
+  "mesh_element_counts": [
+    10,
+    20,
+    40,
+    80
   ],
-  "lba_num_modes": 4,
-  "reference_force_MN": 1,
-  "lba_resources": {
+  "fiber_elastic": {
+    "axial_force_MN": 0.01,
+    "end_moment_MNm": 0.001
+  },
+  "solver_resources": {
     "ncpus": 1,
     "mpi_nbcpu": 1,
     "memory_limit_MB": 2048,
