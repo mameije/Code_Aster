@@ -27,8 +27,8 @@ P_euler = float(case["P_Euler_MN"])
 num_modes = int(case["lba_num_modes"])
 if not (min(A, Iy, Iz, Jx, E, P_ref, P_euler) > 0 and -1.0 < nu < 0.5):
     raise ValueError("Invalid beam, material or reference load parameters")
-if not 1 <= num_modes <= 12:
-    raise ValueError("lba_num_modes must be between 1 and 12")
+if num_modes < 1:
+    raise ValueError("lba_num_modes must be positive")
 
 # -------------------------------------------------------------------
 # 01 | STRAIGHT SEG2 BEAM, ELASTIC SECTION
@@ -86,47 +86,15 @@ ke = ASSE_MATRICE(MATR_ELEM=ke_element, NUME_DDL=numbering)
 kg = ASSE_MATRICE(MATR_ELEM=kg_element, NUME_DDL=numbering)
 
 # -------------------------------------------------------------------
-# 05 | POSITIVE EIGENVALUE SEARCH
-#      Count eigenvalues with INFO_MODE before selecting a modal band.
+# 05 | REQUEST THE N SMALLEST BUCKLING EIGENVALUES
+#      Code_Aster selects the spectrum; no user-defined search range.
+#      A repeated eigenvalue may make the extracted eigenvectors
+#      non-unique. Inspect their shapes before interpreting modes.
 # -------------------------------------------------------------------
-def count_modes(upper):
-    table = INFO_MODE(TYPE_MODE="MODE_FLAMB", MATR_RIGI=ke,
-        MATR_RIGI_GEOM=kg, CHAR_CRIT=(0.0, float(upper)),
-        COMPTAGE=_F(METHODE="STURM"))
-    counts = table.EXTR_TABLE().values()["NB_MODE"]
-    if len(counts) != 1:
-        raise RuntimeError("Ambiguous INFO_MODE eigenvalue count")
-    return int(counts[0])
-
-
-upper = 1.2 * P_euler / P_ref
-for _ in range(25):
-    count = count_modes(upper)
-    if count >= num_modes:
-        break
-    upper *= 1.5
-else:
-    raise RuntimeError("Unable to bracket the requested positive modes")
-if count > 20:
-    lower = 0.0
-    for _ in range(35):
-        middle = 0.5 * (lower + upper)
-        found = count_modes(middle)
-        if found < num_modes:
-            lower = middle
-        else:
-            upper = middle
-            count = found
-        if num_modes <= count <= 20:
-            break
-if count > 20:
-    raise RuntimeError("Selected band contains more than 20 modes")
-
 modes = CALC_MODES(TYPE_RESU="MODE_FLAMB", MATR_RIGI=ke,
-    MATR_RIGI_GEOM=kg, OPTION="BANDE",
-    CALC_CHAR_CRIT=_F(CHAR_CRIT=(0.0, upper)),
-    SOLVEUR_MODAL=_F(METHODE="SORENSEN",
-        DIM_SOUS_ESPACE=max(40, 2*count+8), NMAX_ITER_SOREN=80),
+    MATR_RIGI_GEOM=kg, OPTION="PLUS_PETITE",
+    CALC_CHAR_CRIT=_F(NMAX_CHAR_CRIT=num_modes),
+    SOLVEUR_MODAL=_F(METHODE="SORENSEN", NMAX_ITER_SOREN=80),
     VERI_MODE=_F(STURM="NON", STOP_ERREUR="OUI", SEUIL=1.e-6))
 access = modes.getAccessParameters(False)
 mode_pairs = sorted((float(mu), int(order))

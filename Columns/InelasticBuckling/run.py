@@ -78,8 +78,8 @@ def load_parameters() -> dict:
         raise ValueError("mesh_sizes_m must be nonempty and distinct")
     for size in sizes:
         positive(size, "mesh_sizes_m item")
-    if type(data.get("lba_num_modes")) is not int or not 1 <= data["lba_num_modes"] <= 12:
-        raise ValueError("lba_num_modes must be an integer from 1 to 12")
+    if type(data.get("lba_num_modes")) is not int or data["lba_num_modes"] < 1:
+        raise ValueError("lba_num_modes must be a positive integer")
     positive(data.get("reference_force_MN"), "reference_force_MN")
     resources = data.get("lba_resources", {})
     for key in ("ncpus", "mpi_nbcpu", "memory_limit_MB", "time_limit_s"):
