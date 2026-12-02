@@ -1,0 +1,81 @@
+# -*- coding: utf-8 -*-
+"""Column LA/LBA, HEB 200 represented by three connected COQUE_3D plates.
+
+Follows the elastic LA/LBA formulation used in Viento and Verification C03.
+The end diaphragms are assumed rigid; their influence on warping must be
+considered when interpreting torsional eigenmodes. Units: MN-m-s.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+import csv
+import json
+
+root = Path(__file__).resolve().parent
+p = json.loads((root/"case.json").read_text(encoding="utf-8"))
+E,nu=(float(p[k]) for k in ("E_MN_m2","nu"))
+tf,tw=(float(p[k]) for k in ("flange_thickness_m","web_thickness_m"))
+P_ref=float(p["reference_force_MN"])
+nmax=int(p["lba_num_modes"])
+if not (E>0 and tf>0 and tw>0 and P_ref>0 and nmax>=1):
+    raise ValueError("Invalid elastic LA/LBA parameters")
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER",UNITE=20,
+    FICHIER=str(root/"shell.mail"),TYPE="ASCII",ACCES="OLD")
+mesh=LIRE_MAILLAGE(FORMAT="ASTER",UNITE=20)
+model=AFFE_MODELE(MAILLAGE=mesh,
+    AFFE=_F(GROUP_MA="SHELL",PHENOMENE="MECANIQUE",MODELISATION="COQUE_3D"))
+section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
+    _F(GROUP_MA=("FLANGE_TOP","FLANGE_BOTTOM"),EPAIS=tf,VECTEUR=(1.,0.,0.)),
+    _F(GROUP_MA="WEB",EPAIS=tw,VECTEUR=(1.,0.,0.)),
+))
+steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
+material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(GROUP_MA="SHELL",MATER=steel))
+
+# Rigid end diaphragms preserve flexural rotations but constrain end warping.
+supports=AFFE_CHAR_MECA(MODELE=model,
+    LIAISON_SOLIDE=(_F(GROUP_NO="END_A"),_F(GROUP_NO="END_B")),
+    DDL_IMPO=(
+        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
+        _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
+    ))
+load=AFFE_CHAR_MECA(MODELE=model,
+    FORCE_NODALE=_F(GROUP_NO="REF_B",FX=-P_ref))
+
+# Elastic prebuckling state supplies stresses to the geometric stiffness.
+la=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
+    EXCIT=(_F(CHARGE=supports),_F(CHARGE=load)))
+IMPR_RESU(FORMAT="MED",UNITE=80,RESU=_F(RESULTAT=la,NOM_CHAM="DEPL"))
+pre_stress=CREA_CHAMP(TYPE_CHAM="ELGA_SIEF_R",OPERATION="EXTR",
+    RESULTAT=la,NOM_CHAM="SIEF_ELGA",NUME_ORDRE=1)
+ke0=CALC_MATR_ELEM(OPTION="RIGI_MECA",MODELE=model,
+    CHAM_MATER=material,CARA_ELEM=section,CHARGE=supports)
+kg0=CALC_MATR_ELEM(OPTION="RIGI_GEOM",MODELE=model,
+    CARA_ELEM=section,SIEF_ELGA=pre_stress)
+numbering=NUME_DDL(MATR_RIGI=ke0)
+ke=ASSE_MATRICE(MATR_ELEM=ke0,NUME_DDL=numbering)
+kg=ASSE_MATRICE(MATR_ELEM=kg0,NUME_DDL=numbering)
+
+# No spectral interval is set by the user: request the smallest eigenvalues.
+modes=CALC_MODES(TYPE_RESU="MODE_FLAMB",MATR_RIGI=ke,
+    MATR_RIGI_GEOM=kg,OPTION="PLUS_PETITE",
+    CALC_CHAR_CRIT=_F(NMAX_CHAR_CRIT=nmax),
+    SOLVEUR_MODAL=_F(METHODE="SORENSEN",NMAX_ITER_SOREN=80),
+    VERI_MODE=_F(STURM="NON",STOP_ERREUR="OUI",SEUIL=1.e-6))
+access=modes.getAccessParameters(False)
+pairs=sorted((float(mu),int(order)) for mu,order in
+    zip(access["CHAR_CRIT"],access["NUME_ORDRE"]) if float(mu)>0)
+if not pairs:
+    raise RuntimeError("No positive buckling eigenvalues extracted")
+
+with (root/"Column_LBA_modes.csv").open("w",newline="",encoding="utf-8") as stream:
+    writer=csv.writer(stream)
+    writer.writerow(("positive_mode","NUME_ORDRE","load_factor",
+                     "critical_load_MN","Euler_weak_MN","Euler_strong_MN"))
+    for index,(mu,order) in enumerate(pairs,1):
+        writer.writerow((index,order,mu,mu*P_ref,
+                         p["Euler_weak_MN"],p["Euler_strong_MN"]))
+IMPR_RESU(FORMAT="MED",UNITE=81,
+    RESU=_F(RESULTAT=modes,NOM_CHAM="DEPL"))
+print("LA/LBA: extracted",len(pairs),"positive modes")
+FIN()
