@@ -1,6 +1,6 @@
 # InelasticBuckling — HEB 200, slenderness 50
 
-**Status:** Analytical preflight only. **No Code_Aster model or numerical results are yet verified in this draft.**
+**Status:** Analytical preflight tested; elastic LA/LBA prepared, but **not yet run with Code_Aster**. No finite-element results have been verified.
 
 This case is intended to study an initially straight HEB 200 column with a
 fiber-section beam, comparing the elastic reference with a smooth monotonic
@@ -19,6 +19,7 @@ recomputed from its integration fibers:
 | Area `A` | 0.007808 m² |
 | Second moment `Iy` | 0.00005696 m⁴ |
 | Second moment `Iz` | 0.00002003 m⁴ |
+| Torsional constant `Jx` | 0.0000005959 m⁴ |
 | Young's modulus `E` | 200000 MN/m² |
 | Poisson's ratio `nu` | 0.30 |
 | Nominal/0.2%-offset reference stress | 250 MN/m² |
@@ -26,10 +27,13 @@ recomputed from its integration fibers:
 The **weak principal axis** is selected. The geometry is specified by its
 effective slenderness, rather than by a fixed length:
 
-\[
-\lambda=\frac{KL}{r}=50,\qquad
-r=\sqrt{\frac{I_{\mathrm{weak}}}{A}},\qquad K=1.
-\]
+$$
+\begin{array}{rl}
+\lambda&=\dfrac{KL}{r}=50\\[5pt]
+r&=\sqrt{\dfrac{I_{\mathrm{weak}}}{A}}\\[5pt]
+K&=1
+\end{array}
+$$
 
 The corresponding physical pinned-pinned length is approximately **2.53245 m**.
 The strong-axis slenderness is approximately **29.65**. The section's fiber
@@ -48,13 +52,12 @@ integrals and exact end restraints must be validated before FE conclusions.
 
 For the rounded law (positive compression magnitudes):
 
-\[
-\varepsilon(\sigma)=\frac{\sigma}{E}+\alpha
-\left(\frac{\sigma}{\sigma_{0.2}}\right)^n,
-\qquad
-E_t(\sigma)=\left[\frac1E+\frac{\alpha n}{\sigma_{0.2}}
-\left(\frac{\sigma}{\sigma_{0.2}}\right)^{n-1}\right]^{-1}.
-\]
+$$
+\begin{array}{rl}
+\varepsilon(\sigma)&=\dfrac{\sigma}{E}+\alpha\left(\dfrac{\sigma}{\sigma_{0.2}}\right)^n\\[8pt]
+E_t(\sigma)&=\left[\dfrac{1}{E}+\dfrac{\alpha n}{\sigma_{0.2}}\left(\dfrac{\sigma}{\sigma_{0.2}}\right)^{n-1}\right]^{-1}
+\end{array}
+$$
 
 In this model `sigma_0.2` denotes a **0.2%-offset stress**, not a point at
 which plastic deformation begins abruptly. The resulting loading tangent
@@ -89,73 +92,120 @@ not reproduce Shanley's mechanism.
 
 For a perfect pinned-pinned column with the chosen buckling axis:
 
-\[
-P_E=\frac{\pi^2EI}{L^2},\quad
-\sigma_E=\frac{\pi^2E}{\lambda^2},\quad
-P_{0.2}=A\sigma_{0.2}.
-\]
+$$
+\begin{array}{rl}
+P_{\mathrm{E}}&=\dfrac{\pi^2EI_{\mathrm{weak}}}{(KL)^2}\\[8pt]
+\sigma_{\mathrm{E}}&=\dfrac{\pi^2E}{\lambda^2}\\[8pt]
+P_{0.2}&=A\sigma_{0.2}
+\end{array}
+$$
 
 The smoothly varying tangent-modulus reference satisfies the **implicit**
 equation:
 
-\[
-\sigma_t=\frac{\pi^2E_t(\sigma_t)}{\lambda^2},\qquad P_t=A\sigma_t.
-\]
+$$
+\begin{array}{rl}
+\sigma_t&=\dfrac{\pi^2E_t(\sigma_t)}{\lambda^2}\\[8pt]
+P_t&=A\sigma_t
+\end{array}
+$$
 
 This gives a **theoretical candidate for the first all-loading bifurcation**, not
 a demonstrated physical path or critical load for the FE model. No
 reduced-modulus value `Pr` is claimed until fiberwise loading/unloading and
 the correct incremental equilibrium condition have been implemented.
 
-## Reproducible analytical preflight
+## Elastic LA/LBA and analytical preflight
 
-From this case directory, using only Python's standard library:
+The first FE stage uses `POU_D_E`, following the LBA section of the
+archived `Columna1.comm`. The multifiber `POU_D_EM` from the inelastic
+part of that model will be implemented and checked separately.
+
+The beam lies on global X; local Y is global Y. The pinned-pinned end
+conditions are:
+
+| End | Restrained DOFs | Free DOFs |
+| --- | --- | --- |
+| END_A (X=0) | DX, DY, DZ, DRX | DRY, DRZ |
+| END_B (X=L) | DY, DZ | DX, DRX, DRY, DRZ |
+
+A reference compression `FX=-1` MN acts at END_B. `MECA_STATIQUE`
+provides the prebuckling axial stress. `RIGI_MECA`, `RIGI_GEOM` and
+`CALC_MODES` then solve the elastic buckling eigenproblem:
+
+$$
+\begin{array}{rl}
+\left[\mathbf{K}_{\mathrm{e}}+\mu\mathbf{K}_{\mathrm{g}}(P_{\mathrm{ref}})\right]\boldsymbol{\phi}&=\mathbf{0}\\[8pt]
+P_{\mathrm{cr}}&=\mu P_{\mathrm{ref}}
+\end{array}
+$$
+
+Here $\mu$ is the load multiplier and $\boldsymbol{\phi}$ is an
+eigenvector of arbitrary normalization. The first critical load is
+compared with the Euler reference using
+
+$$
+\delta_{\mathrm{E}}=100\,\frac{P_{\mathrm{cr},1}-P_{\mathrm{E}}}{P_{\mathrm{E}}}\quad[\%].
+$$
+
+Four nominal element sizes are specified in `parameters.json`.
+Each mesh uses its own `results/lba/Mxx/` directory. Rerunning one
+mesh replaces only its directory, not the others.
+
+### Commands
 
 ```bash
+# Analytical references (without Code_Aster)
 python3 run.py --stage preflight --material all
-python3 run.py --stage preflight --material elastic
-python3 run.py --stage preflight --material rounded_steel
+
+# Prepare elastic M01 without invoking Code_Aster
+python3 run.py --stage lba --material elastic --mesh-index 1 --prepare-only
+
+# Elastic LA/LBA on all meshes (Code_Aster required)
+python3 run.py --stage lba --material elastic
+
+# One elastic mesh
+python3 run.py --stage lba --material elastic --mesh-index 2
+
+# Non-destructive figure generation
 python3 run.py --stage figures --material all
+
+# Preflight + elastic LBA + figures
 python3 run.py --stage all --material all
 ```
 
-The command-line interface deliberately uses the same `run.py --stage ...`
-structure as `CodeAster-Verification`:
-
 | Stage | Purpose | Runs Code_Aster? |
 | --- | --- | --- |
-| `preflight` | Compute elastic and tangent-modulus analytical references | No |
-| `figures` | Regenerate SVG plots from existing preflight CSV/JSON | No |
-| `all` | Run the two currently implemented analytical stages | No |
+| `preflight` | Euler and smooth-steel analytical references | No |
+| `lba` | Elastic LA/LBA, one or all meshes | Unless `--prepare-only` |
+| `figures` | Read existing CSV/JSON and regenerate SVGs | No |
+| `all` | Execute all implemented stages | Yes |
 
-`--material elastic|rounded_steel|all` is a case-specific selector.
-An omitted material selects both models for easy comparison. The `figures`
-stage never clears numerical results; missing preflight data produce an error.
-Matplotlib is required only for SVG generation, not for `preflight`.
+As in Verification, omitting `--mesh-index` selects all meshes.
+`--prepare-only` is restricted to `lba`, and `--aster CMD` selects a
+solver launcher (default `run_aster`). The `lba` and `all` stages
+accept `--material elastic` or `--material all`; the latter includes
+the rounded-steel **analytical** preflight, not an inelastic FE solve.
+For rounded steel alone, use `--stage preflight`.
 
-Future FE stages will follow Verification's naming conventions (`lba`, `riks`,
-`figures`, `all`) and adopt its compatible options (`--mesh-index N`,
-`--prepare-only`, `--aster CMD`) **when they have actual implementations**.
-`--mesh-index` will be omitted to run all configured meshes, as in
-Verification. These options and FE stages do **not** exist in this version.
-Importantly, the current `all` is analytical only and will expand to the
-full workflow after solver stages are implemented and tested.
+Generated outputs are under ignored `results/`. For each LBA mesh,
+`column.mail`, `case.json`, `mesh.json`, the copied `.comm` and
+`.export` are prepared; after a successful Code_Aster solve, the
+`Column_LBA_modes.csv`, MED and solver logs become available.
+A numerical convergence table excludes runs with a different
+configuration signature.
 
-The program writes the following **generated** files within `results/`,
-which is ignored by the parent Git repository:
-
-- `elastic_reference.json` — Euler reference.
-- `rounded_steel_reference.json` — smooth-steel tangent-modulus reference.
-- `rounded_steel_traction.csv` — tabulated total-strain / stress law and
-  analytical loading-tangent values (candidate input for future Code_Aster).
-- `material_comparison.svg` — comparison of the elastic and rounded steel curves.
-- `analytical_loads.svg` — comparison of analytical tangent-modulus loads.
+**Validation boundary:** standalone Python preflight and mesh
+preparation have been tested, but the new `.comm` has **not**
+been executed in Code_Aster yet. No numerical buckling value or
+mesh-convergence verification is claimed.
 
 ## Planned FE implementation
 
-1. Reuse and verify the `POU_D_EM` beam and HEB 200 integration fibers from the
-   archived `Columna1.comm` model; verify area and both second moments.
-2. Verify elastic Euler load and mesh convergence, before introducing plasticity.
+1. Execute the prepared elastic `POU_D_E` LBA and check the first critical
+   load, mode orientation and mesh convergence.
+2. Reuse and verify `POU_D_EM` integration fibers, area and bending moments
+   of inertia from the old `Columna1.comm`.
 3. Verify one-fiber and cross-section stress–strain response, unloading and
    positive hardening under uniaxial compression.
 4. Follow straight compressed states, lateral perturbations and deflected paths
@@ -166,6 +216,5 @@ which is ignored by the parent Git repository:
    `CodeAster-Verification/Shells/C03_Sabir_Lock_Wardle`, after validating
    constraints and the factorization state at which inertia is recorded.
 
-No Code_Aster calculation has been performed. Analytical outputs are not
-numerical FE verification evidence. The benchmark should remain in a
-development state until fiber-section, law, mesh, and path checks are complete.
+This example remains in development until the FE analyses have been
+executed and their results reviewed.
