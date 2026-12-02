@@ -1,0 +1,11 @@
+# Repositorios independientes
+**/Viento/
+/Verification/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+.venv/
+
+# Resultados de los cálculos, a cualquier profundidad
+**/results/

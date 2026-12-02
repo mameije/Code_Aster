@@ -1,0 +1,14 @@
+Estado general de nodos:
+
+sinfo -p batch -o "%P %a %D %t %C"
+
+
+
+Disponibilidad de cada nodo y memoria:
+
+sinfo -p batch -N -o "%.15N %.10t %.6c %.10m %.20C"
+
+
+Comprobar trabajo:
+
+scontrol show job 14268 | grep -E 'JobState=|Reason=|StartTime='
