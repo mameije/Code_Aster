@@ -85,3 +85,40 @@ def draw_figures(data: dict, materials: tuple[str, ...]) -> None:
     fig.savefig(path)
     plt.close(fig)
     print(f"FIGURE: {path}")
+
+
+
+def draw_lba_convergence() -> None:
+    """Plot elastic FE buckling convergence if matching numerical data exist.
+
+    This is non-destructive postprocessing: no Code_Aster call is made,
+    and missing or insufficient LBA data are reported without fake values.
+    """
+    source = RESULTS/"lba"/"convergence.csv"
+    if not source.is_file():
+        print("LBA FIGURE: no completed numerical LBA data; skipped")
+        return
+    with source.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    if len(rows) < 2:
+        print("LBA FIGURE: at least two completed meshes required; skipped")
+        return
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    x = [float(row["actual_size_m"]) for row in rows]
+    y = [float(row["first_critical_load_MN"]) for row in rows]
+    euler = float(rows[0]["Euler_load_MN"])
+    fig, ax = plt.subplots(figsize=(6.6, 4.7))
+    ax.plot(x, y, "o-", label="First positive Code_Aster mode")
+    ax.axhline(euler, ls="--", label="Elastic Euler reference")
+    ax.set_xlabel("Actual beam-element size (m)")
+    ax.set_ylabel("First critical load (MN)")
+    ax.grid(True, linewidth=0.4, alpha=0.6)
+    ax.legend()
+    fig.tight_layout()
+    destination = source.with_suffix(".svg")
+    fig.savefig(destination)
+    plt.close(fig)
+    print(f"LBA FIGURE: {destination}")
