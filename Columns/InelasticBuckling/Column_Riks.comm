@@ -6,7 +6,9 @@ with LONG_ARC. The input mesh contains a normalized selected LBA mode
 only when imperfection.amplitude_over_L is nonzero.
 Constitutive model options:
   ELASTIC: ELAS.
-  ELASTOPLASTIC: VMIS_ISOT_LINE, linear isotropic hardening.
+  BILINEAR: VMIS_ISOT_LINE, bilinear isotropic hardening.
+  SMOOTH: VMIS_ISOT_PUIS, power-law isotropic hardening with
+          a continuous uniaxial tangent at first yield for n > 1.
 When enabled, Newton/MUMPS factorizations provide inertia diagnostics.
 There is no automatic switching to a secondary equilibrium branch.
 Units: MN-m-s.
@@ -23,7 +25,7 @@ p = json.loads((root / "case.json").read_text(encoding="utf-8"))
 r = p["riks"]
 E, nu = float(p["E_MN_m2"]), float(p["nu"])
 material_model = str(p["material_model"])
-if material_model not in ("ELASTIC", "ELASTOPLASTIC"):
+if material_model not in ("ELASTIC", "BILINEAR", "SMOOTH"):
     raise ValueError("Unknown material_model")
 tf, tw = float(p["flange_thickness_m"]), float(p["web_thickness_m"])
 t_end = float(p["end_plate_thickness_m"])
@@ -52,15 +54,29 @@ section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
 ))
 # Both options use identical shell geometry, edge loading and supports.
 # Only the constitutive relation and its material parameters change.
-if material_model == "ELASTOPLASTIC":
+if material_model == "BILINEAR":
     sigma_y = float(p["yield_stress_MN_m2"])
-    tangent = float(p["hardening_tangent_MN_m2"])
+    tangent = float(p["tangent_modulus_MN_m2"])
     if not (sigma_y > 0. and 0. <= tangent < E):
-        raise ValueError("Require yield stress >0 and 0 <= hardening tangent < E")
+        raise ValueError("Invalid BILINEAR steel parameters")
     steel = DEFI_MATERIAU(
         ELAS=_F(E=E, NU=nu),
         ECRO_LINE=_F(SY=sigma_y, D_SIGM_EPSI=tangent))
     relation = "VMIS_ISOT_LINE"
+elif material_model == "SMOOTH":
+    sigma_y = float(p["smooth_yield_stress_MN_m2"])
+    coeff = float(p["smooth_power_coefficient"])
+    exponent = float(p["smooth_power_exponent"])
+    if not (sigma_y > 0. and math.isfinite(coeff) and coeff > 0.
+            and math.isfinite(exponent) and exponent > 2.):
+        raise ValueError("Invalid SMOOTH steel power-law parameters")
+    # Native von Mises plasticity, with C2 continuous uniaxial
+    # stress-strain response at onset when the exponent is > 2.
+    # Code_Aster regularizes the power-law hardening very near p=0.
+    steel = DEFI_MATERIAU(
+        ELAS=_F(E=E, NU=nu),
+        ECRO_PUIS=_F(SY=sigma_y, A_PUIS=coeff, N_IN=exponent))
+    relation = "VMIS_ISOT_PUIS"
 else:
     steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
     relation = "ELAS"
