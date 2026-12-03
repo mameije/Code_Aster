@@ -27,8 +27,8 @@ def read_parameters()->dict:
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
     ratio=g.get("end_plate_thickness_ratio_to_web")
-    if ratio is None or not math.isfinite(float(ratio)) or not 0.<float(ratio)<1.:
-        raise ValueError("geometry.end_plate_thickness_ratio_to_web must be between 0 and 1")
+    if ratio is None or not math.isfinite(float(ratio)) or float(ratio)<=0.:
+        raise ValueError("geometry.end_plate_thickness_ratio_to_web must be positive and finite")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
         raise ValueError("Invalid elastic material")
     counts=p.get("mesh",{}).get("axial_elements",[])
