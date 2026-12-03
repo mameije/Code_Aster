@@ -64,18 +64,20 @@ if material_model == "BILINEAR":
         ECRO_LINE=_F(SY=sigma_y, D_SIGM_EPSI=tangent))
     relation = "VMIS_ISOT_LINE"
 elif material_model == "SMOOTH":
-    sigma_y = float(p["smooth_yield_stress_MN_m2"])
+    sigma_p = float(p["smooth_proportional_limit_MN_m2"])
     coeff = float(p["smooth_power_coefficient"])
     exponent = float(p["smooth_power_exponent"])
-    if not (sigma_y > 0. and math.isfinite(coeff) and coeff > 0.
+    if not (sigma_p > 0. and math.isfinite(coeff) and coeff > 0.
             and math.isfinite(exponent) and exponent > 2.):
         raise ValueError("Invalid SMOOTH steel power-law parameters")
     # Native von Mises plasticity, with C2 continuous uniaxial
     # stress-strain response at onset when the exponent is > 2.
+    # SY is the proportional limit; within this elastoplastic law it
+    # also marks the first onset of plastic deformation.
     # Code_Aster regularizes the power-law hardening very near p=0.
     steel = DEFI_MATERIAU(
         ELAS=_F(E=E, NU=nu),
-        ECRO_PUIS=_F(SY=sigma_y, A_PUIS=coeff, N_IN=exponent))
+        ECRO_PUIS=_F(SY=sigma_p, A_PUIS=coeff, N_IN=exponent))
     relation = "VMIS_ISOT_PUIS"
 else:
     steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
