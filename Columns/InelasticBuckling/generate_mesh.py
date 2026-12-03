@@ -153,4 +153,4 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "anchor_m":anchor_m,"anchor_m_xyz":[length_m/2,0.0,zf/nz],
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"SEG3 edge loads; in-plane end and midspan constraints; free axial warping by default"}
+        "note":"LA/LBA: SEG3 axial edge loads and point supports (no diaphragms); torsion test retains independent diaphragm coupling"}
