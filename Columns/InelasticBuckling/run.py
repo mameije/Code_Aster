@@ -3,10 +3,11 @@
 
 Examples:
   python3 run.py --stage lba --mesh-index 3
+  python3 run.py --stage gna --mesh-index 3
   python3 run.py --stage torsion --mesh-index 3
-  python3 run.py --stage lba --mesh-index 3 --prepare-only
+  python3 run.py --stage gna --mesh-index 3 --prepare-only
 
-The LA/LBA and torsion stages have separate .comm files and results.
+LA/LBA, GNA-Riks and torsion retain independent .comm files and results.
 Future inelastic analyses can be added as independent stages.
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 
 from generate_mesh import generate_mesh
+from pivot_tracking import add_pivot_columns
 
 
 ROOT = Path(__file__).resolve().parent
@@ -29,6 +31,12 @@ STAGES = {
         "stem": "Column_LA_LBA",
         "med_files": ("Column_LA.med", "Column_LBA.med"),
         "expected_csv": "Column_LBA_modes.csv",
+        "end_plates": True,
+    },
+    "gna": {
+        "stem": "Column_GNA_Riks",
+        "med_files": ("Column_GNA_Riks.med",),
+        "expected_csv": "Column_GNA_Riks_trajectory.csv",
         "end_plates": True,
     },
     "torsion": {
@@ -66,20 +74,58 @@ def read_parameters(stage: str) -> dict:
         if type(p["resources"][key]) is not int or p["resources"][key] < 1:
             raise ValueError("Invalid resource: " + key)
 
-    if stage == "lba":
+    if stage in ("lba", "gna"):
         ratio = float(g["end_plate_thickness_ratio_to_web"])
         if not 0. < ratio < math.inf:
             raise ValueError("End-plate thickness ratio must be positive")
-        if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
-            raise ValueError("lba_num_modes must be a positive integer")
         if not 0. < float(p["reference_force_MN"]) < math.inf:
             raise ValueError("Reference compression force must be positive")
+        if stage == "lba":
+            if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
+                raise ValueError("lba_num_modes must be a positive integer")
+        else:
+            check_riks_parameters(p["riks"])
     elif stage == "torsion":
         if not 0. < float(p["torsion_test"]["torque_MNm"]) < math.inf:
             raise ValueError("Torsional moment must be positive")
     else:
         raise ValueError("Unsupported analysis stage: " + stage)
     return p
+
+
+def check_riks_parameters(r: dict) -> None:
+    """Check the GNA continuation settings before launching Code_Aster."""
+    if r.get("step_mode") not in ("AUTO", "FIXED"):
+        raise ValueError("riks.step_mode must be AUTO or FIXED")
+    positive = (
+        "total_arc_length_m", "initial_arc_step_m", "fixed_arc_step_m",
+        "min_arc_step_m", "max_arc_step_m", "arc_scale_factor",
+        "relative_residual_tolerance",
+    )
+    for name in positive:
+        value = r[name]
+        if (type(value) not in (int, float) or
+                not 0. < value < math.inf):
+            raise ValueError("riks." + name + " must be positive and finite")
+    total = r["total_arc_length_m"]
+    if not (r["min_arc_step_m"] <= r["initial_arc_step_m"] <=
+            r["max_arc_step_m"] < total):
+        raise ValueError("Require min <= initial <= max < total Riks step")
+    if not r["fixed_arc_step_m"] < total:
+        raise ValueError("riks.fixed_arc_step_m must be less than total")
+    for name in (
+        "max_steps", "fast_newton_iterations", "max_newton_iterations",
+        "failure_subdivision_count", "failure_subdivision_levels",
+    ):
+        if type(r[name]) is not int or r[name] < 1:
+            raise ValueError("riks." + name + " must be a positive integer")
+    if math.ceil(total / r["fixed_arc_step_m"]) > r["max_steps"]:
+        raise ValueError("Nominal FIXED step count exceeds riks.max_steps")
+    value = r["step_increase_percent"]
+    if type(value) not in (int, float) or not 0. <= value < math.inf:
+        raise ValueError("riks.step_increase_percent must be nonnegative")
+    if type(r["pivot_diagnostics"]) is not bool:
+        raise ValueError("riks.pivot_diagnostics must be boolean")
 
 
 def euler_references(p: dict) -> dict:
@@ -115,13 +161,16 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
         "flange_thickness_m": float(g["flange_thickness_m"]),
         "web_thickness_m": float(g["web_thickness_m"]),
     }
-    if stage == "lba":
+    if stage in ("lba", "gna"):
         case.update(euler_references(p))
         case.update(
             end_plate_thickness_m=end_plate_thickness,
             reference_force_MN=float(p["reference_force_MN"]),
-            lba_num_modes=p["lba_num_modes"],
         )
+        if stage == "lba":
+            case["lba_num_modes"] = p["lba_num_modes"]
+        else:
+            case["riks"] = p["riks"]
     elif stage == "torsion":
         b, h, tf, tw = (float(g[key]) for key in (
             "width_m", "height_m", "flange_thickness_m", "web_thickness_m"))
@@ -210,6 +259,12 @@ def execute(folder: Path, stage: str, solver: str) -> None:
     if not (folder / config["expected_csv"]).is_file():
         raise RuntimeError(
             "Missing " + config["expected_csv"] + "; check " + str(logfile))
+    if stage == "gna":
+        case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+        if case["riks"]["pivot_diagnostics"]:
+            # Verification C03 workflow: interpret only converged steps,
+            # using the actual MUMPS/Lagrange counts from the .mess file.
+            add_pivot_columns(folder, stem)
     print("SOLVED:", folder, flush=True)
 
 
