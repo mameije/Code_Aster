@@ -48,9 +48,9 @@ Para controlar ambos extremos independientemente:
 }
 ~~~
 
-Las restricciones sobre los nodos de referencia son: `REF_A: DX=DY=DZ=0`, `REF_B: DY=DZ=0`; **no** se impone `DRX` en ningun extremo.
+Las restricciones sobre los nodos de referencia son: `REF_A: DX=DY=DZ=DRX=0` y `REF_B: DY=DZ=0`. Solo se fija `DRX` en A para eliminar el giro torsional de cuerpo rigido global; `DRX` permanece libre en B y el alabeo axial de los nodos no se restringe por este motivo.
 
-**Advertencia de estabilidad:** al dejar libres los dos giros torsionales de referencia, subsiste un movimiento rigido alrededor de X. La matriz LA puede resultar singular; no se agrego ninguna restriccion extra que no haya sido solicitada. Antes de aceptar un nuevo resultado LBA habra que decidir como eliminar solo ese modo rigido sin alterar el comportamiento de torsion que se quiere estudiar. Las relaciones de borde son lineales y necesitaran una revision especifica antes de emplearse con giros geometricamente grandes en GNA/GNIA/GMNIA.
+**Nota de estabilidad:** la restriccion `DRX=0` en A elimina el giro torsional rigido sin hacer plana la seccion en la direccion X. Sigue siendo necesario validar la independencia de las ecuaciones de vinculo y las formas modales del nuevo LA/LBA. Las relaciones de borde son lineales y necesitan una revision adicional para giros geometricamente grandes en GNA/GNIA/GMNIA.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
