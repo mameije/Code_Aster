@@ -196,6 +196,8 @@ python3 run.py --stage lba
 
 Each case is isolated in **results/lba/Mxx/**. It has shell.mail, case.json, mesh.json, Column_LA_LBA.comm, Column_LA_LBA.export and, after a successful solver run, Column_LA.med, Column_LBA.med, Column_LBA_modes.csv and solver diagnostics.
 
+`Column_LA.med` guarda los desplazamientos `DEPL` y las tensiones `SIEF_ELGA` del estado previo al pandeo, en puntos de Gauss y subpuntos del espesor de `COQUE_3D`. La exportacion incluye `CARA_ELEM` para localizar esos subpuntos en el visor MED. En LA, para `P_ref=1 MN`, la compresion axial nominal es `-P_ref/A=-130.463 MN/m²`; la distribucion en alas y alma debe comprobarse teniendo en cuenta los ejes locales y los efectos de borde. El campo utilizado para `RIGI_GEOM` y el procedimiento de LBA no cambian.
+
 Re-running a mesh removes its Mxx directory. When working under a Windows-mounted directory in WSL, close ParaView files loaded from that directory beforehand.
 
 ## Later analyses — not implemented yet
