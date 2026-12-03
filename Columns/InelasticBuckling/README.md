@@ -83,20 +83,31 @@ del alma, en el centro geometrico de las secciones extremas.
 | Grupo nodal | Posicion | Restricciones |
 | --- | --- | --- |
 | `REF_A` | `(0,0,0)` | `DX=0, DY=0, DZ=0` |
-| `FLANGES_A` | Todos los nodos de ambos bordes de ala en `x=0` | `DZ=0` |
+| `FLANGES_A` | Ambos bordes de ala en `x=0` | `DZ=0` |
+| `WEB_A` | Borde del alma en `x=0` (sin `REF_A`) | `DY=0` |
 | `REF_B` | `(L,0,0)` | `DY=0, DZ=0` |
+| `FLANGES_B` | Ambos bordes de ala en `x=L` | `DZ=0` |
+| `WEB_B` | Borde del alma en `x=L` (sin `REF_B`) | `DY=0` |
 | `MID_SECTION` | `x=L/2` | **Ninguna** |
 
-El grupo `FLANGES_A` contiene **18 nodos** para las cuatro divisiones
-transversales de cada ala (9 por ala, incluyendo nodos intermedios
-de `QUAD9`). La restriccion se aplica a los dos bordes completos:
-no se inmovilizan `DY`, `DX` ni los giros de esos nodos.
+Los grupos `FLANGES_A` y `FLANGES_B` contienen cada uno **18 nodos**:
+nueve por ala, incluidos los nodos intermedios `QUAD9`.
+Los grupos `WEB_A` y `WEB_B` contienen cada uno **8 nodos**:
+el alma tiene nueve nodos sobre su borde `SEG3`, pero se excluye
+expresamente el nodo central `REF_A` o `REF_B` para que el mismo
+`DY=0` no se asigne en dos factores `DDL_IMPO` distintos.
+
+Estas condiciones restringen los desplazamientos normales de las
+superficies medias en los bordes transversales de A y B, pero no
+prescriben los desplazamientos axiales de todos los nodos ni sus giros.
 
 El desplazamiento `DX` de `REF_A` establece el origen axial.
 Las restricciones transversales de `REF_B` impiden el giro rigido
-global alrededor de los ejes **Y** y **Z**. El desplazamiento `DZ=0`
-sobre los dos bordes de ala en A, situados a diferentes coordenadas
-`y`, impide el giro rigido alrededor de **X**.
+global alrededor de los ejes **Y** y **Z**. Las condiciones normales
+`DZ=0` en los bordes de alas y `DY=0` en los bordes del alma
+tambien eliminan el movimiento rigido alrededor de **X**.
+Las restricciones distribuidas pueden afectar el alabeo y la
+contraccion transversal por Poisson cerca de los extremos.
 **No se fija ningun grado de libertad en el centro de la columna.**
 El nodo `REF_M` puede mantenerse en los metadatos de malla para el
 ensayo de torsion, pero no participa en `DDL_IMPO` de LA/LBA.
