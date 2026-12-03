@@ -45,9 +45,13 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
             length_m+extension_length*i/n_extension
             for i in range(1,n_extension+1)
         )
-    x_nodes=[x_vertices[0]]
-    for x_left,x_right in zip(x_vertices,x_vertices[1:]):
-        x_nodes.extend(((x_left+x_right)/2.,x_right))
+    if n_extension:
+        x_nodes=[x_vertices[0]]
+        for x_left,x_right in zip(x_vertices,x_vertices[1:]):
+            x_nodes.extend(((x_left+x_right)/2.,x_right))
+    else:
+        # Misma discretizacion numerica exacta del ensayo de torsion.
+        x_nodes=[length_m*i/(2*nx) for i in range(2*nx+1)]
     axial_elements_total=len(x_vertices)-1
     index_a=2*n_extension
     index_b=2*(n_extension+nx)
