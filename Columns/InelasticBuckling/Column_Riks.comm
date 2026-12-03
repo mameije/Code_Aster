@@ -77,7 +77,7 @@ elif material_model == "SMOOTH":
     # Code_Aster regularizes the power-law hardening very near p=0.
     steel = DEFI_MATERIAU(
         ELAS=_F(E=E, NU=nu),
-        ECRO_PUIS=_F(SY=sigma_p, A_PUIS=coeff, N_IN=exponent))
+        ECRO_PUIS=_F(SY=sigma_p, A_PUIS=coeff, N_PUIS=exponent))
     relation = "VMIS_ISOT_PUIS"
 else:
     steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
