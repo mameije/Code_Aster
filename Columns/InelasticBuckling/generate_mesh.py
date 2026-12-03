@@ -161,7 +161,12 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
     }
     groups_ma["SHELL"] = list(elements)
     groups_ma.update(edge_groups)
-    groups_no = {"REF_A": [ref_a], "REF_B": [ref_b]}
+    groups_no = {
+        "REF_A": [ref_a],
+        "REF_B": [ref_b],
+        # This group selects arc-length pilot DOFs; it is not a support.
+        "PILOT_NODES": [name for name, _, _, _ in coords],
+    }
 
     def write_group(stream, keyword, name, ids):
         stream.write(f"{keyword} NOM={name}\n")

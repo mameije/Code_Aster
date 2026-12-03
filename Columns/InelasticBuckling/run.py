@@ -3,22 +3,27 @@
 
 Examples:
   python3 run.py --stage lba --mesh-index 3
+  python3 run.py --stage riks --mesh-index 3
   python3 run.py --stage torsion --mesh-index 3
-  python3 run.py --stage lba --mesh-index 3 --prepare-only
+  python3 run.py --stage imperfection --mesh-index 3 --prepare-only
 
-The LA/LBA and torsion stages have separate .comm files and results.
-Future inelastic analyses can be added as independent stages.
+LA/LBA, modal imperfections, Riks and torsion retain independent .comm files.
+Riks supports both elastic and elastoplastic constitutive laws.
 """
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
 
 from generate_mesh import generate_mesh
+from pivot_tracking import add_pivot_columns
 
 
 ROOT = Path(__file__).resolve().parent
@@ -29,6 +34,18 @@ STAGES = {
         "stem": "Column_LA_LBA",
         "med_files": ("Column_LA.med", "Column_LBA.med"),
         "expected_csv": "Column_LBA_modes.csv",
+        "end_plates": True,
+    },
+    "imperfection": {
+        "stem": "Column_Imperfection",
+        "med_files": (),
+        "expected_csv": "Column_Imperfection.json",
+        "end_plates": True,
+    },
+    "riks": {
+        "stem": "Column_Riks",
+        "med_files": ("Column_Riks.med",),
+        "expected_csv": "Column_Riks_trajectory.csv",
         "end_plates": True,
     },
     "torsion": {
@@ -66,20 +83,90 @@ def read_parameters(stage: str) -> dict:
         if type(p["resources"][key]) is not int or p["resources"][key] < 1:
             raise ValueError("Invalid resource: " + key)
 
-    if stage == "lba":
+    if stage in ("lba", "imperfection", "riks"):
         ratio = float(g["end_plate_thickness_ratio_to_web"])
         if not 0. < ratio < math.inf:
             raise ValueError("End-plate thickness ratio must be positive")
-        if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
-            raise ValueError("lba_num_modes must be a positive integer")
         if not 0. < float(p["reference_force_MN"]) < math.inf:
             raise ValueError("Reference compression force must be positive")
+        if stage == "lba":
+            if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
+                raise ValueError("lba_num_modes must be a positive integer")
+        else:
+            check_imperfection_parameters(p)
+            if stage == "imperfection":
+                if p["imperfection"]["amplitude_over_L"] == 0.:
+                    raise ValueError("A nonzero delta0/L is required for --stage imperfection")
+            else:
+                check_riks_parameters(p["riks"])
+                check_material_parameters(p["riks"], material)
     elif stage == "torsion":
         if not 0. < float(p["torsion_test"]["torque_MNm"]) < math.inf:
             raise ValueError("Torsional moment must be positive")
     else:
         raise ValueError("Unsupported analysis stage: " + stage)
     return p
+
+
+def check_imperfection_parameters(p: dict) -> None:
+    """Validate a signed modal amplitude and selected positive LBA index."""
+    imp = p["imperfection"]
+    mode, alpha = imp["mode_positive"], imp["amplitude_over_L"]
+    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
+        raise ValueError("lba_num_modes must be a positive integer")
+    if type(mode) is not int or not 1 <= mode <= p["lba_num_modes"]:
+        raise ValueError("imperfection.mode_positive must select a requested positive mode")
+    if type(alpha) not in (int, float) or not math.isfinite(alpha):
+        raise ValueError("imperfection.amplitude_over_L must be a finite signed number")
+
+
+def check_material_parameters(r: dict, material: dict) -> None:
+    """Validate only the selected nonlinear constitutive law."""
+    model = r.get("material_model")
+    if model not in ("ELASTIC", "ELASTOPLASTIC"):
+        raise ValueError("riks.material_model must be ELASTIC or ELASTOPLASTIC")
+    if model == "ELASTOPLASTIC":
+        sy, hardening = material["yield_stress_MN_m2"], material["hardening_tangent_MN_m2"]
+        e = float(material["E_MN_m2"])
+        if type(sy) not in (int, float) or not 0. < sy < math.inf:
+            raise ValueError("Yield stress must be finite and positive")
+        if type(hardening) not in (int, float) or not 0. <= hardening < e:
+            raise ValueError("Hardening tangent must be finite and within [0,E)")
+
+
+def check_riks_parameters(r: dict) -> None:
+    """Check the Riks continuation settings before launching Code_Aster."""
+    if r.get("step_mode") not in ("AUTO", "FIXED"):
+        raise ValueError("riks.step_mode must be AUTO or FIXED")
+    positive = (
+        "total_arc_length_m", "initial_arc_step_m", "fixed_arc_step_m",
+        "min_arc_step_m", "max_arc_step_m", "arc_scale_factor",
+        "relative_residual_tolerance",
+    )
+    for name in positive:
+        value = r[name]
+        if (type(value) not in (int, float) or
+                not 0. < value < math.inf):
+            raise ValueError("riks." + name + " must be positive and finite")
+    total = r["total_arc_length_m"]
+    if not (r["min_arc_step_m"] <= r["initial_arc_step_m"] <=
+            r["max_arc_step_m"] < total):
+        raise ValueError("Require min <= initial <= max < total Riks step")
+    if not r["fixed_arc_step_m"] < total:
+        raise ValueError("riks.fixed_arc_step_m must be less than total")
+    for name in (
+        "max_steps", "fast_newton_iterations", "max_newton_iterations",
+        "failure_subdivision_count", "failure_subdivision_levels",
+    ):
+        if type(r[name]) is not int or r[name] < 1:
+            raise ValueError("riks." + name + " must be a positive integer")
+    if math.ceil(total / r["fixed_arc_step_m"]) > r["max_steps"]:
+        raise ValueError("Nominal FIXED step count exceeds riks.max_steps")
+    value = r["step_increase_percent"]
+    if type(value) not in (int, float) or not 0. <= value < math.inf:
+        raise ValueError("riks.step_increase_percent must be nonnegative")
+    if type(r["pivot_diagnostics"]) is not bool:
+        raise ValueError("riks.pivot_diagnostics must be boolean")
 
 
 def euler_references(p: dict) -> dict:
@@ -115,13 +202,26 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
         "flange_thickness_m": float(g["flange_thickness_m"]),
         "web_thickness_m": float(g["web_thickness_m"]),
     }
-    if stage == "lba":
+    if stage in ("lba", "imperfection", "riks"):
         case.update(euler_references(p))
         case.update(
             end_plate_thickness_m=end_plate_thickness,
             reference_force_MN=float(p["reference_force_MN"]),
-            lba_num_modes=p["lba_num_modes"],
         )
+        if stage == "lba":
+            case["lba_num_modes"] = p["lba_num_modes"]
+        elif stage == "riks":
+            case.update(
+                riks=p["riks"],
+                material_model=p["riks"]["material_model"],
+                mode_positive=p["imperfection"]["mode_positive"],
+                amplitude_over_L=float(p["imperfection"]["amplitude_over_L"]),
+            )
+            if p["riks"]["material_model"] == "ELASTOPLASTIC":
+                case.update(
+                    yield_stress_MN_m2=float(material["yield_stress_MN_m2"]),
+                    hardening_tangent_MN_m2=float(material["hardening_tangent_MN_m2"]),
+                )
     elif stage == "torsion":
         b, h, tf, tw = (float(g[key]) for key in (
             "width_m", "height_m", "flange_thickness_m", "web_thickness_m"))
@@ -135,9 +235,99 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
     return case
 
 
+def checksum(path: Path) -> str:
+    """Record exact source-mesh identity across LBA and imperfection runs."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def matching_lba(case: dict, lba_case: dict) -> None:
+    """Reject modal sources generated with incompatible section inputs."""
+    for key in (
+        "length_m", "E_MN_m2", "nu", "flange_thickness_m",
+        "web_thickness_m", "end_plate_thickness_m",
+        "reference_force_MN", "shell_area_m2", "shell_Iy_m4",
+        "shell_Iz_m4",
+    ):
+        if case[key] != lba_case.get(key):
+            raise ValueError("Existing LBA is inconsistent with " + key)
+
+
+def select_modal_source(p: dict, case: dict, folder: Path,
+                        perfect_mesh: Path, index: int) -> None:
+    """Map the positive-mode CSV index to the true MED NUME_ORDRE."""
+    source = ROOT / "results" / "lba" / f"M{index:02d}"
+    med = source / "Column_LBA.med"
+    table = source / "Column_LBA_modes.csv"
+    lba_mesh = source / "shell.mail"
+    lba_case_path = source / "case.json"
+    if not all(x.is_file() for x in (med, table, lba_mesh, lba_case_path)):
+        raise FileNotFoundError(
+            f"M{index:02d}: missing LBA outputs; run --stage lba first")
+    if checksum(perfect_mesh) != checksum(lba_mesh):
+        raise ValueError("LBA mesh and current perfect mesh differ")
+    matching_lba(case, json.loads(
+        lba_case_path.read_text(encoding="utf-8")))
+    with table.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    modes = {int(row["positive_mode"]): row for row in rows}
+    if len(modes) != len(rows):
+        raise ValueError("Duplicate positive-mode indices in the LBA CSV")
+    mode = int(p["imperfection"]["mode_positive"])
+    if mode not in modes:
+        raise ValueError("Selected positive mode is not present in the LBA CSV")
+    order = int(modes[mode]["NUME_ORDRE"])
+    case.update(
+        mode_positive=mode,
+        lba_order=order,
+        amplitude_over_L=float(p["imperfection"]["amplitude_over_L"]),
+        lba_med=os.path.relpath(med, folder).replace("\\", "/"),
+        perfect_mesh_sha256=checksum(perfect_mesh),
+    )
+
+
+def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
+                        perfect_mesh: Path, index: int) -> None:
+    """Require matching and previously verified normalized imperfections."""
+    source = ROOT / "results" / "imperfection" / f"M{index:02d}"
+    imperfect = source / "Column_Imperfect.mail"
+    metadata_path = source / "Column_Imperfection.json"
+    case_path = source / "case.json"
+    if not all(x.is_file() for x in (imperfect, metadata_path, case_path)):
+        raise FileNotFoundError(
+            f"M{index:02d}: imperfection missing; run --stage imperfection first")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    src_case = json.loads(case_path.read_text(encoding="utf-8"))
+    mode = int(p["imperfection"]["mode_positive"])
+    alpha = float(p["imperfection"]["amplitude_over_L"])
+    if metadata["lba_positive_mode"] != mode:
+        raise ValueError("The stored imperfection uses a different positive mode")
+    if not math.isclose(metadata["amplitude_over_L_signed"], alpha,
+                        rel_tol=0., abs_tol=1.e-14):
+        raise ValueError("The stored imperfection has a different signed amplitude")
+    if checksum(perfect_mesh) != src_case["perfect_mesh_sha256"]:
+        raise ValueError("The stored imperfection belongs to another mesh")
+    matching_lba(case, src_case)
+    requested = abs(alpha) * case["length_m"]
+    if not math.isclose(metadata["actual_max_m"], requested,
+                        rel_tol=1.e-6, abs_tol=1.e-8):
+        raise ValueError("The stored imperfection was not properly normalized")
+    shutil.copyfile(imperfect, perfect_mesh)
+    case.update(
+        imperfection=metadata,
+        perfect_mesh_sha256=src_case["perfect_mesh_sha256"],
+        input_mesh_sha256=checksum(perfect_mesh),
+    )
+
+
 def prepare(p: dict, stage: str, index: int) -> Path:
     """Build the target-size mesh and inputs for one selected analysis."""
-    folder = ROOT / "results" / stage / f"M{index:02d}"
+    if stage == "riks":
+        material = p["riks"]["material_model"].lower()
+        shape = ("perfect" if p["imperfection"]["amplitude_over_L"] == 0.
+                 else "imperfect")
+        folder = ROOT / "results" / "riks" / material / shape / f"M{index:02d}"
+    else:
+        folder = ROOT / "results" / stage / f"M{index:02d}"
     if folder.is_symlink():
         raise RuntimeError("Refusing to replace a result symlink")
     if folder.exists():
@@ -159,6 +349,10 @@ def prepare(p: dict, stage: str, index: int) -> Path:
         end_plate_thickness_m=end_plate_thickness,
     )
     case = prepare_case_data(p, stage, stats, end_plate_thickness)
+    if stage == "imperfection":
+        select_modal_source(p, case, folder, folder / "shell.mail", index)
+    elif stage == "riks" and p["imperfection"]["amplitude_over_L"] != 0.:
+        apply_imperfect_mesh(p, case, folder, folder / "shell.mail", index)
     (folder / "case.json").write_text(
         json.dumps(case, indent=2) + "\n", encoding="utf-8")
     (folder / "mesh.json").write_text(
@@ -210,6 +404,14 @@ def execute(folder: Path, stage: str, solver: str) -> None:
     if not (folder / config["expected_csv"]).is_file():
         raise RuntimeError(
             "Missing " + config["expected_csv"] + "; check " + str(logfile))
+    if stage == "imperfection":
+        if not (folder / "Column_Imperfect.mail").is_file():
+            raise RuntimeError("The normalized imperfect mesh was not exported")
+    elif stage == "riks":
+        case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+        if case["riks"]["pivot_diagnostics"]:
+            # C03 workflow: only converged states, actual Lagrange baseline.
+            add_pivot_columns(folder, stem)
     print("SOLVED:", folder, flush=True)
 
 
