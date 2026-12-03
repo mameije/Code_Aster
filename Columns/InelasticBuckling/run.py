@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Prepare or run the axial compression LA/LBA analysis.
+"""Run one selected analysis with a common geometry and parameter file.
 
 Examples:
-  python3 run.py --mesh-index 2 --prepare-only
-  python3 run.py --mesh-index 2
+  python3 run.py --stage lba --mesh-index 3
+  python3 run.py --stage torsion --mesh-index 3
+  python3 run.py --stage lba --mesh-index 3 --prepare-only
 
-Only parameters.json and Column_LA_LBA.comm are used.
+The LA/LBA and torsion stages have separate .comm files and results.
+Future inelastic analyses can be added as independent stages.
 """
 from __future__ import annotations
 
@@ -20,11 +22,26 @@ from generate_mesh import generate_mesh
 
 
 ROOT = Path(__file__).resolve().parent
-STEM = "Column_LA_LBA"
+
+# Each stage has its own mechanical model, solver script and output.
+STAGES = {
+    "lba": {
+        "stem": "Column_LA_LBA",
+        "med_files": ("Column_LA.med", "Column_LBA.med"),
+        "expected_csv": "Column_LBA_modes.csv",
+        "end_plates": True,
+    },
+    "torsion": {
+        "stem": "Column_TORSION",
+        "med_files": ("Column_TORSION.med",),
+        "expected_csv": "Column_TORSION_J.csv",
+        "end_plates": False,
+    },
+}
 
 
-def read_parameters() -> dict:
-    """Validate inputs specific to the compression and buckling analysis."""
+def read_parameters(stage: str) -> dict:
+    """Validate shared inputs, then only the selected stage's own inputs."""
     p = json.loads((ROOT / "parameters.json").read_text(encoding="utf-8"))
     if p["units"] != "MN-m-s":
         raise ValueError("This example requires MN-m-s")
@@ -33,33 +50,42 @@ def read_parameters() -> dict:
                 "web_thickness_m", "length_m"):
         if not 0. < float(g[key]) < math.inf:
             raise ValueError("Invalid geometry parameter: " + key)
-    ratio = float(g["end_plate_thickness_ratio_to_web"])
-    if not 0. < ratio < math.inf:
-        raise ValueError("End-plate thickness ratio must be positive and finite")
+    if (2. * float(g["flange_thickness_m"]) >= float(g["height_m"]) or
+            float(g["web_thickness_m"]) >= float(g["width_m"])):
+        raise ValueError("Invalid I-section plate dimensions")
     if not (0. < float(material["E_MN_m2"]) < math.inf and
             -1. < float(material["nu"]) < 0.5):
         raise ValueError("Invalid elastic material")
-    counts = p["mesh"]["axial_elements"]
-    if not counts or any(type(n) is not int or n < 2 for n in counts):
-        raise ValueError("mesh.axial_elements must contain integers >= 2")
-    for key in ("flange_width_elements", "web_height_elements"):
-        n = p["mesh"][key]
-        if type(n) is not int or n < 2:
-            raise ValueError("mesh." + key + " must be an integer >= 2")
-    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
-        raise ValueError("lba_num_modes must be a positive integer")
-    if not 0. < float(p["reference_force_MN"]) < math.inf:
-        raise ValueError("Reference compression force must be positive and finite")
+    sizes = p["mesh"]["element_sizes_m"]
+    if not isinstance(sizes, list) or not sizes or any(
+        not isinstance(size, (int, float)) or isinstance(size, bool) or
+        not 0. < size < math.inf for size in sizes
+    ):
+        raise ValueError("mesh.element_sizes_m must be a nonempty list of positive sizes in m")
     for key in ("ncpus", "mpi_nbcpu", "memory_limit_MB", "time_limit_s"):
         if type(p["resources"][key]) is not int or p["resources"][key] < 1:
             raise ValueError("Invalid resource: " + key)
+
+    if stage == "lba":
+        ratio = float(g["end_plate_thickness_ratio_to_web"])
+        if not 0. < ratio < math.inf:
+            raise ValueError("End-plate thickness ratio must be positive")
+        if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
+            raise ValueError("lba_num_modes must be a positive integer")
+        if not 0. < float(p["reference_force_MN"]) < math.inf:
+            raise ValueError("Reference compression force must be positive")
+    elif stage == "torsion":
+        if not 0. < float(p["torsion_test"]["torque_MNm"]) < math.inf:
+            raise ValueError("Torsional moment must be positive")
+    else:
+        raise ValueError("Unsupported analysis stage: " + stage)
     return p
 
 
-def section_references(p: dict) -> dict:
-    """Area and Euler loads of the idealized three-plate I-section."""
+def euler_references(p: dict) -> dict:
+    """Euler benchmarks refer only to the three longitudinal plates."""
     g = p["geometry"]
-    b, h, tf, tw = (float(g[k]) for k in (
+    b, h, tf, tw = (float(g[key]) for key in (
         "width_m", "height_m", "flange_thickness_m", "web_thickness_m"))
     length = float(g["length_m"])
     hw = h - tf
@@ -69,16 +95,49 @@ def section_references(p: dict) -> dict:
     iz = 2. * tf * b**3 / 12. + hw * tw**3 / 12.
     e = float(p["material"]["E_MN_m2"])
     return {
-        "length_m": length, "shell_area_m2": area,
-        "shell_Iy_m4": iy, "shell_Iz_m4": iz,
+        "length_m": length,
+        "shell_area_m2": area,
+        "shell_Iy_m4": iy,
+        "shell_Iz_m4": iz,
         "Euler_weak_MN": math.pi**2 * e * min(iy, iz) / length**2,
         "Euler_strong_MN": math.pi**2 * e * max(iy, iz) / length**2,
     }
 
 
-def prepare(p: dict, index: int) -> Path:
-    """Generate the end-plated mesh and LA/LBA input files."""
-    folder = ROOT / "results" / "lba" / f"M{index:02d}"
+def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
+                      end_plate_thickness: float) -> dict:
+    """Keep each solver input independent despite the shared parameter file."""
+    g, material = p["geometry"], p["material"]
+    case = {
+        "length_m": float(g["length_m"]),
+        "E_MN_m2": float(material["E_MN_m2"]),
+        "nu": float(material["nu"]),
+        "flange_thickness_m": float(g["flange_thickness_m"]),
+        "web_thickness_m": float(g["web_thickness_m"]),
+    }
+    if stage == "lba":
+        case.update(euler_references(p))
+        case.update(
+            end_plate_thickness_m=end_plate_thickness,
+            reference_force_MN=float(p["reference_force_MN"]),
+            lba_num_modes=p["lba_num_modes"],
+        )
+    elif stage == "torsion":
+        b, h, tf, tw = (float(g[key]) for key in (
+            "width_m", "height_m", "flange_thickness_m", "web_thickness_m"))
+        e, nu = float(material["E_MN_m2"]), float(material["nu"])
+        case.update(
+            torque_MNm=float(p["torsion_test"]["torque_MNm"]),
+            G_MN_m2=e / (2. * (1. + nu)),
+            J_SV_thin_m4=(2. * b * tf**3 + (h - tf) * tw**3) / 3.,
+            sections=mesh_stats["sections"],
+        )
+    return case
+
+
+def prepare(p: dict, stage: str, index: int) -> Path:
+    """Build the target-size mesh and inputs for one selected analysis."""
+    folder = ROOT / "results" / stage / f"M{index:02d}"
     if folder.is_symlink():
         raise RuntimeError("Refusing to replace a result symlink")
     if folder.exists():
@@ -86,87 +145,96 @@ def prepare(p: dict, index: int) -> Path:
     folder.mkdir(parents=True)
 
     g = p["geometry"]
-    refs = section_references(p)
-    cap_thickness = (float(g["web_thickness_m"]) *
-                     float(g["end_plate_thickness_ratio_to_web"]))
-    stats = generate_mesh(
-        folder / "shell.mail", refs["length_m"], g, {
-            "axial_elements": p["mesh"]["axial_elements"][index - 1],
-            "flange_width_elements": p["mesh"]["flange_width_elements"],
-            "web_height_elements": p["mesh"]["web_height_elements"],
-        }, end_plate_thickness_m=cap_thickness)
+    config = STAGES[stage]
+    size = float(p["mesh"]["element_sizes_m"][index - 1])
+    end_plate_thickness = (
+        float(g["web_thickness_m"]) *
+        float(g["end_plate_thickness_ratio_to_web"])
+        if config["end_plates"] else 0.
+    )
 
-    # Only LA/LBA properties are written to the solver case file.
-    case = {
-        **refs,
-        "E_MN_m2": p["material"]["E_MN_m2"],
-        "nu": p["material"]["nu"],
-        "flange_thickness_m": g["flange_thickness_m"],
-        "web_thickness_m": g["web_thickness_m"],
-        "end_plate_thickness_m": cap_thickness,
-        "reference_force_MN": p["reference_force_MN"],
-        "lba_num_modes": p["lba_num_modes"],
-    }
+    stats = generate_mesh(
+        folder / "shell.mail", float(g["length_m"]), g,
+        {"element_size_m": size},
+        end_plate_thickness_m=end_plate_thickness,
+    )
+    case = prepare_case_data(p, stage, stats, end_plate_thickness)
     (folder / "case.json").write_text(
         json.dumps(case, indent=2) + "\n", encoding="utf-8")
     (folder / "mesh.json").write_text(
         json.dumps(stats, indent=2) + "\n", encoding="utf-8")
-    shutil.copy2(ROOT / (STEM + ".comm"), folder / (STEM + ".comm"))
 
+    stem = config["stem"]
+    shutil.copy2(ROOT / (stem + ".comm"), folder / (stem + ".comm"))
     res = p["resources"]
+    med_files = "".join(
+        f"F rmed {name} R {80 + i}\n"
+        for i, name in enumerate(config["med_files"])
+    )
     export = (
         f"P time_limit {res['time_limit_s']}\n"
         f"P memory_limit {res['memory_limit_MB']}\n"
         f"P ncpus {res['ncpus']}\n"
         f"P mpi_nbcpu {res['mpi_nbcpu']}\n"
-        f"F comm {STEM}.comm D 1\n"
-        f"F mess {STEM}.mess R 6\n"
-        "F rmed Column_LA.med R 80\n"
-        "F rmed Column_LBA.med R 81\n"
+        f"F comm {stem}.comm D 1\n"
+        f"F mess {stem}.mess R 6\n"
+        f"{med_files}"
     )
-    (folder / (STEM + ".export")).write_text(export, encoding="utf-8")
-    print(f"PREPARED: M{index:02d} | {stats['num_elements']} QUAD9 | "
-          f"{stats['num_nodes']} nodes | {folder}", flush=True)
+    (folder / (stem + ".export")).write_text(export, encoding="utf-8")
+    print(
+        f"PREPARED: {stage} M{index:02d} | target={size:.6g} m "
+        f"| nx={stats['axial_elements']}, "
+        f"ny={stats['flange_width_elements']}, "
+        f"nz={stats['web_height_elements']} "
+        f"| {stats['num_elements']} QUAD9 "
+        f"| {stats['num_nodes']} nodes | {folder}", flush=True,
+    )
     return folder
 
 
-def execute(folder: Path, solver: str) -> None:
-    """Run LA/LBA and verify that a buckling-mode table was created."""
+def execute(folder: Path, stage: str, solver: str) -> None:
+    """Run the selected solver script and check its required CSV output."""
     cmd = shutil.which(solver) or (solver if Path(solver).is_file() else None)
     if cmd is None:
         raise FileNotFoundError("Code_Aster launcher not found: " + solver)
-    logfile = folder / (STEM + ".log")
+    config = STAGES[stage]
+    stem = config["stem"]
+    logfile = folder / (stem + ".log")
     with logfile.open("w", encoding="utf-8") as stream:
         status = subprocess.run(
-            [cmd, STEM + ".export"], cwd=folder, stdout=stream,
-            stderr=subprocess.STDOUT, check=False).returncode
+            [cmd, stem + ".export"], cwd=folder,
+            stdout=stream, stderr=subprocess.STDOUT, check=False,
+        ).returncode
     if status:
         raise RuntimeError(f"Code_Aster returned {status}; inspect {logfile}")
-    if not (folder / "Column_LBA_modes.csv").is_file():
-        raise RuntimeError("Missing Column_LBA_modes.csv; check " + str(logfile))
+    if not (folder / config["expected_csv"]).is_file():
+        raise RuntimeError(
+            "Missing " + config["expected_csv"] + "; check " + str(logfile))
     print("SOLVED:", folder, flush=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", choices=tuple(STAGES), default="lba")
     parser.add_argument("--mesh-index", type=int, default=None)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--aster", default="run_aster")
     args = parser.parse_args()
-    p = read_parameters()
-    counts = p["mesh"]["axial_elements"]
-    if args.mesh_index is not None and not 1 <= args.mesh_index <= len(counts):
-        parser.error(f"--mesh-index must be between 1 and {len(counts)}")
+    p = read_parameters(args.stage)
+    sizes = p["mesh"]["element_sizes_m"]
+    if args.mesh_index is not None and not 1 <= args.mesh_index <= len(sizes):
+        parser.error(f"--mesh-index must be between 1 and {len(sizes)}")
     if not args.prepare_only and not (
         shutil.which(args.aster) or Path(args.aster).is_file()
     ):
-        parser.error("run_aster not found; use --prepare-only or activate Code_Aster")
-    indices = (range(1, len(counts) + 1) if args.mesh_index is None
-               else (args.mesh_index,))
+        parser.error("run_aster not found; activate Code_Aster or use --prepare-only")
+    indices = range(1, len(sizes) + 1) if args.mesh_index is None else (
+        args.mesh_index,
+    )
     for index in indices:
-        folder = prepare(p, index)
+        folder = prepare(p, args.stage, index)
         if not args.prepare_only:
-            execute(folder, args.aster)
+            execute(folder, args.stage, args.aster)
 
 
 if __name__ == "__main__":

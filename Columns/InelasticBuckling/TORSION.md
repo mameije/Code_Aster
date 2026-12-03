@@ -11,11 +11,20 @@ The model uses three conforming longitudinal `COQUE_3D / QUAD9`
 midsurfaces (`FLANGE_TOP`, `WEB`, `FLANGE_BOTTOM`).
 There are **no physical transverse end plates** in this test.
 The three-plate I-section geometry and elastic material are defined
-in **`torsion_parameters.json`**, independently from other analyses.
+in the shared **`parameters.json`**. The solver input for this test
+is generated independently and contains only the quantities needed by
+`Column_TORSION.comm`.
 
 Initial data: `L=2.53244823389878 m`, `b=h=0.2 m`,
 `t_f=0.015 m`, `t_w=0.009 m`,
 `E=200000 MN/m²`, `nu=0.3`. Units: MN–m–s.
+
+The same `mesh.element_sizes_m` list selects the target QUAD9
+element size in all longitudinal and transverse directions.
+For each size, the mesher derives `nx=ceil(L/size)`,
+`ny=ceil(b/size)` and `nz=ceil((h-t_f)/size)`, with a minimum
+of two elements per direction. This test uses only the longitudinal
+shells; **no transverse end-plate elements are created**.
 
 ## Torque distribution and boundary conditions
 
@@ -57,8 +66,8 @@ torsion=AFFE_CHAR_MECA(MODELE=model,FORCE_NODALE=(
 ))
 ```
 
-The initial torque is `T=0.0001 MN.m`; it is configured only in
-`torsion_parameters.json`. The end-section constraints distribute
+The initial torque is `T=0.0001 MN.m`; it is configured in the `torsion_test` section
+of `parameters.json`. The end-section constraints distribute
 the torques; no axial compression is applied.
 
 ## Evaluation of J
@@ -87,10 +96,10 @@ From `Columns/InelasticBuckling/`:
 
 ```bash
 # Prepare inputs without running the solver
-python3 run_torsion.py --mesh-index 2 --prepare-only
+python3 run.py --stage torsion --mesh-index 2 --prepare-only
 
 # Run the independent torsion test
-python3 run_torsion.py --mesh-index 2
+python3 run.py --stage torsion --mesh-index 2
 ```
 
 Inputs and outputs are located only in `results/torsion/Mxx/`.

@@ -17,16 +17,21 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
     h = float(section["height_m"])
     tf = float(section["flange_thickness_m"])
     tw = float(section["web_thickness_m"])
-    nx, ny, nz = (mesh[key] for key in (
-        "axial_elements", "flange_width_elements", "web_height_elements"))
-    if not all(math.isfinite(v) and v > 0 for v in (b, h, tf, tw, length_m)):
-        raise ValueError("Invalid section dimensions or column length")
+    target_size = float(mesh["element_size_m"])
+    if not all(math.isfinite(v) and v > 0 for v in
+               (b, h, tf, tw, length_m, target_size)):
+        raise ValueError("Invalid dimensions or target element size")
     if 2 * tf >= h or tw >= b:
         raise ValueError("Invalid plate thicknesses")
-    if any(type(n) is not int or n < 2 for n in (nx, ny, nz)):
-        raise ValueError("All QUAD9 element counts must be integers >= 2")
     if not math.isfinite(end_plate_thickness_m) or end_plate_thickness_m < 0:
         raise ValueError("End-plate thickness must be finite and nonnegative")
+
+    # Derive all QUAD9 subdivisions from one target size. The ceiling
+    # guarantees that no element edge is larger than the requested size.
+    # At least two QUAD9 per span retain a useful cross-sectional mesh.
+    nx = max(2, math.ceil(length_m / target_size))
+    ny = max(2, math.ceil(b / target_size))
+    nz = max(2, math.ceil((h - tf) / target_size))
 
     # Each QUAD9 has two nodes per element side.
     x_nodes = [length_m * i / (2 * nx) for i in range(2 * nx + 1)]
@@ -188,12 +193,16 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "num_nodes": len(nodes),
         "num_edge_segments": len(segments),
         "edge_groups": {name: len(ids) for name, ids in edge_groups.items()},
+        "element_size_target_m": target_size,
         "axial_elements": nx,
+        "flange_width_elements": ny,
+        "web_height_elements": nz,
+        "element_axial_size_m": length_m / nx,
+        "element_flange_size_m": b / ny,
+        "element_web_size_m": (h - tf) / nz,
         "mesh_x_min_m": 0.0,
         "mesh_x_max_m": length_m,
         "load_support_sections_x_m": [0.0, length_m],
-        "flange_width_elements": ny,
-        "web_height_elements": nz,
         "end_plate_thickness_m": end_plate_thickness_m,
         "end_plate_elements_each_end": cap_elements_per_end,
         "end_a_nodes": len(end_a),

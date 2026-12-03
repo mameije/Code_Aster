@@ -15,14 +15,12 @@
     "nu": 0.3
   },
   "mesh": {
-    "axial_elements": [
-      10,
-      20,
-      40,
-      80
-    ],
-    "flange_width_elements": 4,
-    "web_height_elements": 4
+    "element_sizes_m": [
+      0.2,
+      0.1,
+      0.05,
+      0.025
+    ]
   },
   "reference_force_MN": 1,
   "lba_num_modes": 12,
@@ -31,5 +29,8 @@
     "mpi_nbcpu": 4,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
+  },
+  "torsion_test": {
+    "torque_MNm": 0.0001
   }
 }
