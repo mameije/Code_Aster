@@ -1,0 +1,99 @@
+# -*- coding: utf-8 -*-
+"""Create a signed geometric imperfection from a selected LBA mode.
+
+The selected mode is identified by positive_mode in the LBA CSV, then
+mapped to the solver's NUME_ORDRE for MED field extraction.
+The modal displacement is scaled to satisfy exactly (up to tolerance)
+max_i ||delta_x_i|| = abs(amplitude_over_L) * L.
+The sign of amplitude_over_L controls the modal orientation.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+from mpi4py import MPI
+import json
+import math
+import numpy as np
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+length = float(p["length_m"])
+alpha = float(p["amplitude_over_L"])
+order = int(p["lba_order"])
+positive_mode = int(p["mode_positive"])
+if not math.isfinite(alpha) or alpha == 0. or length <= 0.:
+    raise ValueError("Imperfection requires a finite nonzero delta0/L")
+if positive_mode < 1 or order < 1:
+    raise ValueError("Invalid selected positive mode or MED order")
+lba_med = (root / p["lba_med"]).resolve()
+if not lba_med.is_file():
+    raise FileNotFoundError(str(lba_med))
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+    FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=81,
+    FICHIER=str(lba_med), TYPE="BINARY", ACCES="OLD")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=82,
+    FICHIER=str(root / "Column_Imperfect.med"), TYPE="BINARY", ACCES="NEW")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=83,
+    FICHIER=str(root / "Column_Imperfect.mail"), TYPE="ASCII", ACCES="NEW")
+
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+# The LBA result concept is named "modes" in Column_LA_LBA.comm.
+modal = LIRE_RESU(TYPE_RESU="EVOL_ELAS", FORMAT="MED", UNITE=81,
+    MAILLAGE=mesh, TOUT_ORDRE="OUI",
+    FORMAT_MED=_F(NOM_CHAM="DEPL", NOM_CHAM_MED="modes___DEPL"))
+available = set(
+    int(n) for n in modal.getAccessParameters(False)["NUME_ORDRE"])
+if order not in available:
+    raise RuntimeError(
+        f"LBA NUME_ORDRE {order} not found in MED: {sorted(available)}")
+field = CREA_CHAMP(OPERATION="EXTR", TYPE_CHAM="NOEU_DEPL_R",
+    RESULTAT=modal, NOM_CHAM="DEPL", NUME_ORDRE=order)
+dx, _ = field.getValuesWithDescription(["DX"], [])
+dy, _ = field.getValuesWithDescription(["DY"], [])
+dz, _ = field.getValuesWithDescription(["DZ"], [])
+if len(dx) == 0 or len(dx) != len(dy) or len(dx) != len(dz):
+    raise RuntimeError("Incomplete modal nodal displacement components")
+
+# IMPORTANT: modal eigenvectors have arbitrary scale and sign.
+# Normalize by max Euclidean translational norm over all shell nodes.
+modal_max = max(
+    math.sqrt(float(x)**2 + float(y)**2 + float(z)**2)
+    for x, y, z in zip(dx, dy, dz))
+if not math.isfinite(modal_max) or modal_max <= 0.:
+    raise RuntimeError("LBA mode has zero or nonfinite translational norm")
+factor = (alpha * length) / modal_max
+scaled = CREA_CHAMP(OPERATION="COMB", TYPE_CHAM="NOEU_DEPL_R",
+    COMB=(_F(CHAM_GD=field, COEF_R=factor),))
+
+original = mesh.getCoordinates().toNumpy().copy()
+deformed = COPIER(CONCEPT=mesh)
+projected = PROJ_CHAMP(METHODE="COLLOCATION", CHAM_GD=scaled,
+    MAILLAGE_1=mesh, MAILLAGE_2=deformed)
+deformed = MODI_MAILLAGE(reuse=deformed, MAILLAGE=deformed,
+    DEFORME=_F(OPTION="TRAN", DEPL=projected))
+shift = deformed.getCoordinates().toNumpy() - original
+actual_max = float(np.linalg.norm(shift, axis=1).max())
+target_max = abs(alpha) * length
+if not math.isclose(actual_max, target_max,
+                    rel_tol=1.e-6, abs_tol=1.e-8):
+    raise RuntimeError("Normalized mode has incorrect actual amplitude")
+
+IMPR_RESU(FORMAT="ASTER", UNITE=83, RESU=_F(MAILLAGE=deformed))
+IMPR_RESU(FORMAT="MED", UNITE=82, RESU=_F(MAILLAGE=deformed))
+if MPI.COMM_WORLD.Get_rank() == 0:
+    with (root / "Column_Imperfection.json").open(
+        "w", encoding="utf-8") as stream:
+        json.dump({
+            "lba_positive_mode": positive_mode,
+            "lba_order": order,
+            "amplitude_over_L_signed": alpha,
+            "requested_max_m": target_max,
+            "actual_max_m": actual_max,
+            "actual_max_over_L": actual_max / length,
+            "modal_vector_max": modal_max,
+            "mode_scale_factor": factor,
+        }, stream, indent=2)
+        stream.write("\n")
+FIN()
