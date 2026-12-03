@@ -9,9 +9,7 @@ import math
 from pathlib import Path
 
 
-def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
-                  end_extension_fraction: float=0.0,
-                  end_plate_thickness_m: float=0.0) -> dict:
+def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dict:
     b = float(section["width_m"])
     h = float(section["height_m"])
     tf = float(section["flange_thickness_m"])
@@ -26,38 +24,12 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         raise ValueError("All QUAD9 element counts must be integers >= 2")
     if nx%2:
         raise ValueError("axial_elements debe ser par para tener una seccion en x=L/2")
-    if not math.isfinite(end_extension_fraction) or not 0.<=end_extension_fraction<0.5:
-        raise ValueError("end_extension_fraction debe estar entre 0 y 0.5")
-    if not math.isfinite(end_plate_thickness_m) or end_plate_thickness_m<0.:
-        raise ValueError("end_plate_thickness_m debe ser no negativo y finito")
-
-    # Las secciones originales x=0 y x=L son nodales y siguen recibiendo
-    # cargas y apoyos; los tramos auxiliares quedan fuera de esas secciones.
-    # La division central nx no se modifica. Los elementos agregados
-    # tienen una longitud no mayor que la de los elementos centrales.
-    extension_length=length_m*end_extension_fraction
-    n_extension=(max(1,math.ceil(nx*end_extension_fraction))
-                 if end_extension_fraction>0. else 0)
-    x_vertices=(
-        [-extension_length+extension_length*i/n_extension
-         for i in range(n_extension)] if n_extension else []
-    )
-    x_vertices.extend(length_m*i/nx for i in range(nx+1))
-    if n_extension:
-        x_vertices.extend(
-            length_m+extension_length*i/n_extension
-            for i in range(1,n_extension+1)
-        )
-    if n_extension:
-        x_nodes=[x_vertices[0]]
-        for x_left,x_right in zip(x_vertices,x_vertices[1:]):
-            x_nodes.extend(((x_left+x_right)/2.,x_right))
-    else:
-        # Misma discretizacion numerica exacta del ensayo de torsion.
-        x_nodes=[length_m*i/(2*nx) for i in range(2*nx+1)]
-    axial_elements_total=len(x_vertices)-1
-    index_a=2*n_extension
-    index_b=2*(n_extension+nx)
+    # Discretizacion longitudinal uniforme, entre las secciones A y B.
+    # Sin tramos auxiliares ni placas transversales en los extremos.
+    x_nodes=[length_m*i/(2*nx) for i in range(2*nx+1)]
+    axial_elements_total=nx
+    index_a=0
+    index_b=2*nx
 
     zf = (h-tf)/2
 
@@ -73,6 +45,7 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
 
     elements = {}
     end_a, end_b = set(), set()
+    flange_a_nodes=set()
     for group, transverse_count, orientation in (
         ("FLANGE_TOP",ny,1),("WEB",nz,0),("FLANGE_BOTTOM",ny,-1)):
         def grid(i,j):
@@ -82,8 +55,13 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
             return node(x,0.0,-zf+2*zf*j/(2*transverse_count))
 
         for j in range(2*transverse_count+1):
-            end_a.add(grid(index_a,j))
+            n_a=grid(index_a,j)
+            end_a.add(n_a)
             end_b.add(grid(index_b,j))
+            if orientation:
+                # Todas las posiciones nodales (vertices y puntos medios)
+                # de ambos bordes de ala de la seccion A.
+                flange_a_nodes.add(n_a)
         for j in range(transverse_count):
             for i in range(axial_elements_total):
                 a,c = 2*i,2*j
@@ -92,37 +70,6 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                     grid(a+1,c),grid(a+2,c+1),grid(a+1,c+2),
                     grid(a,c+1),grid(a+1,c+1)]
                 elements[f"Q{len(elements)+1}"]=(group,conn)
-
-    # Chapas transversales de cierre soldadas a alas y alma en A y B.
-    # Una superficie QUAD9 por cada extremo, en el plano YZ.
-    # La cuadricula es conforme: misma discretizacion en Y que las alas
-    # y en Z que el alma. Todos los nodos de interseccion son compartidos,
-    # sin ecuaciones de diafragma ni contactos adicionales.
-    # El espesor se asigna despues mediante AFFE_CARA_ELEM/COQUE.
-    end_plate_elements_each_end=ny*nz if end_plate_thickness_m>0. else 0
-    if end_plate_elements_each_end:
-        for side,x in (("A",0.0),("B",length_m)):
-            cap_group="END_PLATE_"+side
-            cap_nodes=set()
-
-            def cap_grid(i,j):
-                cap_n=node(x,
-                           -b/2+b*i/(2*ny),
-                           -zf+2*zf*j/(2*nz))
-                cap_nodes.add(cap_n)
-                return cap_n
-
-            for j in range(nz):
-                for i in range(ny):
-                    a,c=2*i,2*j
-                    conn=[
-                        cap_grid(a,c),cap_grid(a+2,c),
-                        cap_grid(a+2,c+2),cap_grid(a,c+2),
-                        cap_grid(a+1,c),cap_grid(a+2,c+1),
-                        cap_grid(a+1,c+2),cap_grid(a,c+1),
-                        cap_grid(a+1,c+1)]
-                    elements[f"Q{len(elements)+1}"]=(cap_group,conn)
-            (end_a if side=="A" else end_b).update(cap_nodes)
 
     ref_a=node(0,0,0)
     ref_b=node(length_m,0,0)
@@ -136,9 +83,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
     if len(mid_nodes)!=2*(2*ny+1)+(2*nz+1)-2:
         raise RuntimeError("Seccion central incompleta en x=L/2")
 
-    # Lineas SEG3 en las secciones originales x=0 y x=L.
-    # Si hay extensiones, son aristas internas de elementos QUAD9.
-    # Las cargas NO se trasladan a los extremos de los tramos auxiliares.
+    # Las lineas SEG3 de compresion coinciden con los bordes
+    # fisicos de alas y alma de las secciones A (x=0) y B (x=L).
     segments={}
     edge_groups={}
     for side,x in (("A",0.0),("B",length_m)):
@@ -170,14 +116,12 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                      for name in sorted(node_set,key=lambda n:int(n[1:]))]
         }
 
-    surface_groups=["FLANGE_TOP","WEB","FLANGE_BOTTOM"]
-    if end_plate_elements_each_end:
-        surface_groups.extend(("END_PLATE_A","END_PLATE_B"))
     groups_ma={group:[eid for eid,(part,_) in elements.items() if part==group]
-               for group in surface_groups}
+               for group in ("FLANGE_TOP","WEB","FLANGE_BOTTOM")}
     groups_ma["SHELL"]=list(elements)
     groups_ma.update(edge_groups)
     groups_no={
+        "FLANGES_A":sorted(flange_a_nodes,key=lambda s:int(s[1:])),
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
         "MID_SECTION":sorted(mid_nodes,key=lambda s:int(s[1:])),
@@ -210,18 +154,14 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "num_edge_segments":len(segments),
         "edge_groups":{name:len(items) for name,items in edge_groups.items()},
         "axial_elements":nx,"axial_elements_total":axial_elements_total,
-        "extension_elements_each_end":n_extension,
-        "end_extension_fraction_each_end":end_extension_fraction,
-        "extension_length_m":extension_length,
-        "end_plate_thickness_m":end_plate_thickness_m,
-        "end_plate_elements_each_end":end_plate_elements_each_end,
-        "mesh_x_min_m":-extension_length,
-        "mesh_x_max_m":length_m+extension_length,
+        "mesh_x_min_m":0.,
+        "mesh_x_max_m":length_m,
         "load_support_sections_x_m":[0.,length_m],
         "flange_width_elements":ny,
-        "web_height_elements":nz,"end_a_nodes":len(end_a),
+        "web_height_elements":nz,"flange_a_nodes":len(flange_a_nodes),
+        "end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
         "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"LA/LBA: chapas transversales QUAD9 de cierre en x=0 y L, unidas mediante nodos compartidos a alas y alma; sin prolongaciones. Ensayo de torsion sin chapas adicionales."}
+        "note":"Tres superficies longitudinales COQUE_3D, sin cierres transversales ni prolongaciones. Grupo FLANGES_A para imponer DZ=0 en A durante LA/LBA."}

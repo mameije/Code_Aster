@@ -4,13 +4,10 @@
   "geometry": {
     "profile": "HEB 200",
     "length_m": 2.53244823389878,
-    "end_extension_fraction": 0.0,
-    "end_plate_thickness_ratio_to_web": 1.0,
     "width_m": 0.2,
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
-    "web_thickness_m": 0.009,
-    "end_conditions": "nodal supports at ends without diaphragms"
+    "web_thickness_m": 0.009
   },
   "boundary_conditions": {
     "restrain_warping_at_a": false,

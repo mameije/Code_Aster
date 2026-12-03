@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Ensayo estatico de torsion uniforme de seccion abierta HEB 200 idealizada.
 
-Se conserva la malla y las condiciones de borde del ejemplo LA/LBA.
+Comparte la malla de tres placas con LA/LBA, pero emplea
+condiciones de borde propias para distribuir los momentos de ensayo.
 Dos momentos nodales iguales y opuestos se aplican en REF_A y REF_B.
 Se mide el giro relativo para determinar J equivalente; unidades MN-m-s.
 """
