@@ -130,8 +130,7 @@ u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
 \]
 
 There is **no axial-displacement coupling**, so individual end nodes
-can warp axially. There are no editable `restrain_warping_at_a` or
-`restrain_warping_at_b` configuration flags.
+can warp axially. Only the stated end-reference supports apply.
 
 The torsion test now also uses **only REF_A and REF_B**:
 `REF_A: DX=DY=DZ=DRX=0`; `REF_B: DY=DZ=0`.
