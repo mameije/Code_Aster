@@ -6,7 +6,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 
 ## Structural model
 
-- HEB 200, longitudinal axis **X**, rolled-section weak-axis slenderness **50**, length approximately **2.53245 m**.
+- HEB 200 approximated by three plates, longitudinal axis **X**, explicitly specified length **2.53244823389878 m**.
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
@@ -14,9 +14,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - The diaphragms also restrain cross-sectional warping at the ends. Torsional eigenmodes must be interpreted with that restriction.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
-The physical length uses the weak-axis radius of gyration of the **tabulated rolled profile**. Analytical Euler loads are instead computed using the **simplified three-plate shell section**, so the reference remains consistent with the finite element geometry.
-
-The `reference_section` block therefore is **not just for comparing results**: its tabulated `area_m2`, `Iy_m4` and `Iz_m4` determine the column length from the specified slenderness. The three-plate shell properties and their Euler loads are computed separately; changing `reference_section` changes the model length.
+The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
 ## Analytical checks
 
@@ -42,7 +40,21 @@ For the initial geometry, **A_s=0.007665 m²**, **Iy,s=5.619871875×10⁻⁵ m�
 
 ## Parameters and meshes
 
-All inputs are in **parameters.json**:
+All inputs are in **parameters.json**. The physical length is an independent geometric input:
+
+~~~json
+"geometry": {
+  "profile": "HEB 200",
+  "length_m": 2.53244823389878,
+  "width_m": 0.2,
+  "height_m": 0.2,
+  "flange_thickness_m": 0.015,
+  "web_thickness_m": 0.009,
+  "end_conditions": "pinned-pinned with rigid end diaphragms"
+}
+~~~
+
+The mesh settings are grouped separately:
 
 ~~~json
 "mesh": {
