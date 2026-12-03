@@ -21,26 +21,23 @@ def read_parameters()->dict:
     p=json.loads((ROOT/"parameters.json").read_text(encoding="utf-8"))
     if p["units"]!="MN-m-s":
         raise ValueError("This example requires MN-m-s")
-    g,s,m=p["geometry"],p["reference_section"],p["material"]
+    g,m=p["geometry"],p["material"]
     for key in ("width_m","height_m","flange_thickness_m",
-                "web_thickness_m","effective_slenderness"):
+                "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    for key in ("area_m2","Iy_m4","Iz_m4"):
-        if not 0<float(s[key])<math.inf:
-            raise ValueError("Invalid section reference: "+key)
     if g["end_conditions"]!="pinned-pinned with rigid end diaphragms":
         raise ValueError("Unexpected support idealization")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
         raise ValueError("Invalid elastic material")
-    counts=p.get("mesh_element_counts",[])
+    counts=p.get("mesh",{}).get("axial_elements",[])
     if not counts or any(type(n) is not int or n<2 for n in counts):
-        raise ValueError("mesh_element_counts must list integers >= 2")
-    for key in ("flange_width_elements","web_height_elements","lba_num_modes"):
-        if type(p[key]) is not int or p[key]<1:
-            raise ValueError(key+" must be a positive integer")
-    if p["flange_width_elements"]<2 or p["web_height_elements"]<2:
-        raise ValueError("At least two transverse elements per plate")
+        raise ValueError("mesh.axial_elements must list integers >= 2")
+    for key in ("flange_width_elements","web_height_elements"):
+        if type(p["mesh"].get(key)) is not int or p["mesh"][key]<2:
+            raise ValueError("mesh."+key+" must be an integer >= 2")
+    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"]<1:
+        raise ValueError("lba_num_modes must be a positive integer")
     if not 0<float(p["reference_force_MN"])<math.inf:
         raise ValueError("Invalid reference force")
     for key in ("ncpus","mpi_nbcpu","memory_limit_MB","time_limit_s"):
@@ -50,11 +47,11 @@ def read_parameters()->dict:
 
 
 def reference(p:dict)->dict:
-    """Three-plate section references, distinct from the rolled HEB profile."""
-    g,s=p["geometry"],p["reference_section"]
+    """Euler references for the modeled three-plate shell section."""
+    g=p["geometry"]
     b,h,tf,tw=(float(g[k]) for k in
         ("width_m","height_m","flange_thickness_m","web_thickness_m"))
-    length=g["effective_slenderness"]*math.sqrt(min(s["Iy_m4"],s["Iz_m4"])/s["area_m2"])
+    length=float(g["length_m"])
     hw=h-tf
     zf=hw/2
     area=2*b*tf+tw*hw
@@ -78,9 +75,9 @@ def prepare(p:dict,index:int)->Path:
     r=reference(p)
     g=p["geometry"]
     stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
-        "axial_elements":p["mesh_element_counts"][index-1],
-        "flange_width_elements":p["flange_width_elements"],
-        "web_height_elements":p["web_height_elements"]})
+        "axial_elements":p["mesh"]["axial_elements"][index-1],
+        "flange_width_elements":p["mesh"]["flange_width_elements"],
+        "web_height_elements":p["mesh"]["web_height_elements"]})
     case={
         **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
         "flange_thickness_m":g["flange_thickness_m"],
@@ -130,7 +127,7 @@ def main()->None:
     parser.add_argument("--aster",default="run_aster")
     args=parser.parse_args()
     p=read_parameters()
-    counts=p["mesh_element_counts"]
+    counts=p["mesh"]["axial_elements"]
     if args.mesh_index is not None and not 1<=args.mesh_index<=len(counts):
         parser.error(f"--mesh-index must be between 1 and {len(counts)}")
     if not args.prepare_only and not (shutil.which(args.aster) or Path(args.aster).is_file()):

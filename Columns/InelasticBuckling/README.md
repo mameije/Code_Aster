@@ -6,7 +6,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 
 ## Structural model
 
-- HEB 200, longitudinal axis **X**, rolled-section weak-axis slenderness **50**, length approximately **2.53245 m**.
+- HEB 200 approximated by three plates, longitudinal axis **X**, explicitly specified length **2.53244823389878 m**.
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
@@ -14,7 +14,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - The diaphragms also restrain cross-sectional warping at the ends. Torsional eigenmodes must be interpreted with that restriction.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
-The physical length uses the weak-axis radius of gyration of the **tabulated rolled profile**. Analytical Euler loads are instead computed using the **simplified three-plate shell section**, so the reference remains consistent with the finite element geometry.
+The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
 ## Analytical checks
 
@@ -40,16 +40,32 @@ For the initial geometry, **A_s=0.007665 m²**, **Iy,s=5.619871875×10⁻⁵ m�
 
 ## Parameters and meshes
 
-All inputs are in **parameters.json**:
+All inputs are in **parameters.json**. The physical length is an independent geometric input:
 
 ~~~json
-"mesh_element_counts": [10, 20, 40, 80],
-"flange_width_elements": 4,
-"web_height_elements": 4,
+"geometry": {
+  "profile": "HEB 200",
+  "length_m": 2.53244823389878,
+  "width_m": 0.2,
+  "height_m": 0.2,
+  "flange_thickness_m": 0.015,
+  "web_thickness_m": 0.009,
+  "end_conditions": "pinned-pinned with rigid end diaphragms"
+}
+~~~
+
+The mesh settings are grouped separately:
+
+~~~json
+"mesh": {
+  "axial_elements": [10, 20, 40, 80],
+  "flange_width_elements": 4,
+  "web_height_elements": 4
+},
 "lba_num_modes": 12
 ~~~
 
-M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase the numbers independently to study mesh convergence.
+All three mesh discretization settings are grouped in `mesh`. The `axial_elements` list controls the **longitudinal subdivisions** for M01–M04. M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase these numbers independently to study mesh convergence.
 
 The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
 
