@@ -85,7 +85,8 @@ for side in ("A","B","M"):
 # REF_A y REF_B: desplazamientos transversales nulos y giro torsional
 # libre en los extremos. REF_M en x=L/2: DRX=0 para establecer la
 # referencia de giro torsional en la seccion central (sin fijar DY/DZ).
-# ANCHOR_A es el UNICO nodo con DX=0 y suprime la traslacion axial rigida.
+# ANCHOR_M en x=L/2 es el UNICO nodo con DX=0 y suprime
+# la traslacion axial rigida sin impedir el alabeo de la seccion media.
 # Ningun vinculo axial medio se impone: alabeo libre en A, B y M por defecto.
 # NOTA: la seccion M es rigida en su plano, lo que puede afectar modos locales.
 supports=AFFE_CHAR_MECA(MODELE=model,
@@ -94,7 +95,7 @@ supports=AFFE_CHAR_MECA(MODELE=model,
         _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
         _F(GROUP_NO="REF_M",DRX=0.),
-        _F(GROUP_NO="ANCHOR_A",DX=0.),
+        _F(GROUP_NO="ANCHOR_M",DX=0.),
     ))
 # ----------------------------------------------------------------------
 # 04 | CARGAS LINEALES DE COMPRESION SOBRE LOS BORDES SEG3
