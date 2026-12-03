@@ -2,9 +2,11 @@
 
 ## Ensayo independiente de torsion elastica para medir J
 
-Se mantiene la malla de tres placas y las **mismas condiciones de borde**
-que en LA/LBA: referencias de las secciones extremas A y B, seccion
-central M con `DRX=0` y anclaje axial `ANCHOR_M`. No se aplica compresion.
+El ensayo de torsion conserva **sus propias condiciones de borde originales**:
+las secciones A, B y M se acoplan en su plano mediante `LIAISON_DDL`,
+con `DRX=0` en `REF_M` y anclaje axial `ANCHOR_M`.
+Es una prueba independiente, **no emplea los nuevos apoyos puntuales
+de LA/LBA**. No se aplica compresion.
 
 Se aplican momentos concentrados **iguales y opuestos** alrededor del eje X
 en los nodos de referencia `REF_A` y `REF_B`. Dichos nodos son nodos
@@ -49,12 +51,10 @@ El resultado se guarda exclusivamente en `results/torsion/M02/`:
 `Column_TORSION.med` (desplazamientos para ParaView).
 LA/LBA permanece separado en `results/lba/Mxx/`.
 
-**Estado:** implementación propuesta y operadores documentados revisados.
-La preparacion efectiva de casos y la ejecucion de Code_Aster 18
-estan pendientes de prueba en el equipo del usuario.
+**Estado del ensayo de torsion:** la formulacion con diafragmas se conserva como ensayo independiente del LA/LBA sin diafragmas. Su `J_MEF` no debe atribuirse automaticamente a las condiciones de borde del nuevo LBA.
 
 
-**Status:** standalone elastic LA/LBA example prepared. **Not yet run with Code_Aster 18.1.8.** The first solver run and eigenvector inspection are required before accepting the model.
+**Estado LA/LBA:** la version anterior con diafragmas se ejecuto y permitio inspeccionar la concentracion de tensiones asociada a las restricciones de Poisson. La nueva variante sin diafragmas requiere una ejecucion y comprobacion independientes.
 
 The file organization follows the small, reproducible examples in **CodeAster-Verification**. The LA/LBA structural operators follow **Viento**. There are no cluster scripts, external campaigns, KC supervisors or automatic stopping rules.
 
@@ -64,32 +64,38 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- Las secciones **A, B y M (x=L/2)** son rígidas únicamente en su plano `YZ`, mediante `LIAISON_DDL`; no se usa `LIAISON_SOLIDE`. En `REF_A` y `REF_B` se fija solamente `DY=DZ=0`; en `REF_M` se fija `DRX=0` y en un único nodo físico `ANCHOR_M` de la sección central se fija `DX=0`.
-- El **alabeo axial es libre por defecto** en ambos extremos. La carga axial se aplica en las seis líneas de borde `SEG3` mediante `FORCE_ARETE`, distribuida proporcionalmente a los espesores; no se impone ninguna ecuación de `DX` medio.
+- En **LA/LBA** no existen diafragmas en A, B ni M: se eliminan todas las ecuaciones `LIAISON_DDL` entre nodos de cada seccion. Solo se restringen `DY=DZ=0` en los nudos centrales `REF_A` y `REF_B`; en el centro se mantienen los anclajes puntuales `REF_M: DRX=0` y `ANCHOR_M: DX=0`.
+- Se permiten la deformacion transversal por Poisson y el alabeo axial de las tres secciones. La compresion se aplica mediante `FORCE_ARETE` en las seis aristas `SEG3`, proporcionalmente al espesor; las cargas `+P` y `-P` son autoequilibradas.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
-## Condiciones de borde y alabeo
+## Condiciones de borde de LA/LBA: apoyos puntuales sin diafragmas
 
-El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**. En cada extremo se usa el nodo existente de la malla situado en `(y,z)=(0,0)` como referencia. Las relaciones lineales de compatibilidad son:
+El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**.
+La malla incluye los nudos fisicos `REF_A=(0,0,0)` y
+`REF_B=(L,0,0)`, ubicados en el centro del alma de cada extremo.
+Solo esos dos nudos reciben las restricciones transversales, sin acoplar
+ningun otro nudo de los bordes:
 
-$$
-\begin{array}{rl}
-u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[6pt]
-u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
-\end{array}
-$$
+| Grupo | Coordenadas | Restricciones |
+| --- | --- | --- |
+| `REF_A` | `(0,0,0)` | `DY=0, DZ=0` |
+| `REF_B` | `(L,0,0)` | `DY=0, DZ=0` |
+| `REF_M` | `(L/2,0,0)` | `DRX=0` |
+| `ANCHOR_M` | `(L/2,0,z_f/n_z)` | `DX=0` |
 
-Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `ANCHOR_M`, un nodo físico del alma en \(x=L/2\), distinto de `REF_M`; así se elimina la traslación rígida longitudinal sin imponer desplazamiento axial nulo al nodo de referencia central ni al resto de la sección.
+No hay `LIAISON_DDL` ni `LIAISON_SOLIDE` en el modelo LA/LBA.
+Las secciones extremas y la seccion media no son rigidizadas en su plano:
+pueden contraerse o expandirse transversalmente por efecto de Poisson y
+alabear longitudinalmente. El anclaje axial `DX=0` sigue estando en un
+**unico nudo** del alma en `x=L/2`, distinto de `REF_M`.
 
-### Referencia torsional central
+La condicion puntual `DRX=0` en `REF_M` se conserva para eliminar el
+movimiento rigido de giro alrededor de X. Como ese nudo ya no esta
+acoplado a la seccion, **no** impone un giro torsional uniforme a todos
+los nudos de `MID_SECTION`. Sin embargo, sigue siendo una restriccion
+local y debe evaluarse su influencia sobre los modos y las tensiones.
 
-La malla incluye una sección en `x=L/2` para todas las discretizaciones axiales actuales (10, 20, 40 y 80 elementos). En el centro del alma se identifica el nodo `REF_M=(L/2,0,0)`, perteneciente a `MID_SECTION`. El nodo de anclaje axial `ANCHOR_M=(L/2,0,z_f/n_z)` también pertenece a esa sección, pero es distinto de `REF_M`.
-
-Los desplazamientos `DY` y `DZ` de **todos** los nodos de la sección `MID_SECTION` se relacionan con `REF_M` mediante las mismas ecuaciones de sección rígida en el plano que se emplean en A y B. El apoyo `DRX=0` se aplica **solo** a `REF_M`; `DRX` de A y B queda libre, y `DY`, `DZ` de `REF_M` no se restringen. Los desplazamientos `DX` de los nodos centrales son libres salvo en `ANCHOR_M`, donde se fija `DX=0`; el resto de la sección puede alabear.
-
-Este dispositivo de referencia central no es neutro frente a las deformaciones locales: idealiza una sección indeformable en el plano `YZ` en mitad de la columna. Es adecuado para comprobar inicialmente la primera forma torsional global antisimétrica, pero las cargas críticas y los modos locales deberán compararse con una formulación que no imponga esa rigidez intermedia.
-
-**Recursos de cálculo:** `ncpus=1`, `mpi_nbcpu=4` (cuatro procesos MPI).
+**Recursos:** `ncpus=1`, `mpi_nbcpu=4`.
 
 ### Carga axial distribuida
 
@@ -105,24 +111,10 @@ $$
 
 Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos de borde son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`.
 
-Si se activa la restriccion de alabeo, la ecuacion axial en ese extremo se sustituye por la condicion de seccion plana:
-
-$$
-u_{x,i}=u_{x,R}+z_i\theta_{y,R}-y_i\theta_{z,R}.
-$$
-
-Para controlar ambos extremos independientemente:
-
-~~~json
-"boundary_conditions": {
-  "restrain_warping_at_a": false,
-  "restrain_warping_at_b": false
-}
-~~~
-
-Restricciones: `REF_A: DY=DZ=0`; `REF_B: DY=DZ=0`; `REF_M: DRX=0` (con `x=L/2`); `ANCHOR_M: DX=0`. Los dos extremos pueden girar alrededor del eje longitudinal. El giro generalizado `DRX` de `REF_M` participa en los vínculos de la sección central, por lo que allí se impone giro torsional nulo, sin restringir traslaciones transversales. Los desplazamientos longitudinales individuales no se acoplan en A, B ni M por defecto.
-
-**Nota de estabilidad:** `DX=0` en el nodo físico `ANCHOR_M` elimina la traslación axial rígida y `DRX=0` en `REF_M` fija la referencia torsional en `x=L/2`. La sección central se hace indeformable **en su plano** mediante ecuaciones multipunto; **esto agrega rigidez transversal local y puede alterar modos distorsionales y locales**. El giro torsional nulo en el centro es compatible con una primera forma global antisimétrica, pero **no impone por sí mismo simetría de todas las deformadas** ni constituye una mera normalización algebraica del espectro de cáscara. Se deben verificar nuevamente los modos, las tensiones LA y la convergencia con la malla. Para giros finitos habrá que revisar la formulación lineal de los vínculos.
+La opcion `boundary_conditions.restrain_warping_at_a/b` se conserva
+en `parameters.json` exclusivamente para el ensayo de torsion
+`Column_TORSION.comm`, que sigue aplicando sus propios diafragmas.
+LA/LBA no utiliza esas opciones y no impone alabeo restringido.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
@@ -160,7 +152,7 @@ All inputs are in **parameters.json**. The physical length is an independent geo
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
   "web_thickness_m": 0.009,
-  "end_conditions": "pinned-pinned with in-plane rigid end and midspan sections"
+  "end_conditions": "nodal supports at ends without diaphragms"
 }
 ~~~
 
@@ -206,4 +198,4 @@ Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Colum
 
 The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
 
-**Validación pendiente:** la nueva formulación con bordes SEG3, fuerzas distribuidas y vínculos en el plano debe ejecutarse en Code_Aster 18.1.8. Hasta entonces no se dan por validadas las tensiones de compresión LA, las restricciones multipunto ni los modos LBA.
+**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA sin diafragmas y comprobar las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM` y `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. El ensayo torsional separado no se altera en esta PR.
