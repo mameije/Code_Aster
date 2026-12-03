@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ejemplo HEB 200 de Code_Aster: pandeo LBA y torsion elastica.
+"""Code_Aster HEB 200 example: linear buckling and elastic torsion.
 
   python3 run.py --stage lba --mesh-index 1
   python3 run.py --stage torsion --mesh-index 2
@@ -26,10 +26,9 @@ def read_parameters()->dict:
                 "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    bc=p.get("boundary_conditions",{})
-    for key in ("restrain_warping_at_a","restrain_warping_at_b"):
-        if type(bc.get(key)) is not bool:
-            raise ValueError("boundary_conditions."+key+" debe ser booleano")
+    ratio=g.get("end_plate_thickness_ratio_to_web")
+    if ratio is None or not math.isfinite(float(ratio)) or not 0.<float(ratio)<1.:
+        raise ValueError("geometry.end_plate_thickness_ratio_to_web must be between 0 and 1")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
         raise ValueError("Invalid elastic material")
     counts=p.get("mesh",{}).get("axial_elements",[])
@@ -44,7 +43,7 @@ def read_parameters()->dict:
         raise ValueError("Invalid reference force")
     torque=p.get("torsion_test",{}).get("torque_MNm")
     if torque is None or not (0<float(torque)<math.inf):
-        raise ValueError("torsion_test.torque_MNm debe ser positivo y finito")
+        raise ValueError("torsion_test.torque_MNm must be positive and finite")
     for key in ("ncpus","mpi_nbcpu","memory_limit_MB","time_limit_s"):
         if type(p["resources"][key]) is not int or p["resources"][key]<1:
             raise ValueError("Invalid resource: "+key)
@@ -79,19 +78,23 @@ def prepare(p:dict,index:int,stage:str)->Path:
     folder.mkdir(parents=True)
     r=reference(p)
     g=p["geometry"]
-    # Unica geometria de tres placas conectadas para ambas etapas;
-    # las condiciones de borde se definen en cada archivo .comm.
+    # End plates are used for LA/LBA only. The independent torsion test
+    # retains the three longitudinal plates and its own torque fixture.
+    cap_thickness=(float(g["web_thickness_m"])*
+                   float(g["end_plate_thickness_ratio_to_web"])
+                   if stage=="lba" else 0.)
     stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
         "axial_elements":p["mesh"]["axial_elements"][index-1],
         "flange_width_elements":p["mesh"]["flange_width_elements"],
-        "web_height_elements":p["mesh"]["web_height_elements"]})
+        "web_height_elements":p["mesh"]["web_height_elements"]},
+        end_plate_thickness_m=cap_thickness)
     case={
         **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
         "flange_thickness_m":g["flange_thickness_m"],
         "web_thickness_m":g["web_thickness_m"],
         "reference_force_MN":p["reference_force_MN"],
         "lba_num_modes":p["lba_num_modes"],
-        "boundary_conditions":p["boundary_conditions"],
+        "end_plate_thickness_m":cap_thickness,
         "sections":stats["sections"]}
     if stage=="torsion":
         b,h,tf,tw=(float(g[k]) for k in
@@ -134,7 +137,7 @@ def execute(folder:Path,solver:str,stage:str)->None:
         raise RuntimeError(f"Code_Aster returned {status}; inspect {logfile}")
     expected="Column_TORSION_J.csv" if stage=="torsion" else "Column_LBA_modes.csv"
     if not (folder/expected).is_file():
-        raise RuntimeError("Falta "+expected+"; revisar "+str(logfile))
+        raise RuntimeError("Missing "+expected+"; check "+str(logfile))
     print("SOLVED:",folder,flush=True)
 
 
