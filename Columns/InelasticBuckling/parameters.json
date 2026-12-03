@@ -19,14 +19,16 @@
     "E_MN_m2": 200000,
     "nu": 0.3
   },
-  "mesh_element_counts": [
-    10,
-    20,
-    40,
-    80
-  ],
-  "flange_width_elements": 4,
-  "web_height_elements": 4,
+  "mesh": {
+    "axial_elements": [
+      10,
+      20,
+      40,
+      80
+    ],
+    "flange_width_elements": 4,
+    "web_height_elements": 4
+  },
   "reference_force_MN": 1,
   "lba_num_modes": 12,
   "resources": {
