@@ -2,8 +2,9 @@
 """Column LA/LBA, HEB 200 represented by three connected COQUE_3D plates.
 
 Follows the elastic LA/LBA formulation used in Viento and Verification C03.
-Las secciones extremas se acoplan solo en el plano YZ; el alabeo
-axial DX se deja libre por defecto. Unidades: MN-m-s.
+Apoyos puntuales en los nudos centrales de A y B, sin diafragmas;
+anclaje axial y referencia torsional puntuales en x=L/2.
+Unidades: MN-m-s.
 """
 from code_aster.Commands import *
 from pathlib import Path
@@ -34,63 +35,14 @@ steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
 material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 
 # ----------------------------------------------------------------------
-# 03 | APOYOS: SECCIONES A, B Y M (X=L/2) RIGIDAS EN PLANO YZ
-# Para cada nodo (y,z) respecto del centro de la seccion:
-#   DY_i = DY_R - z*DRX_R
-#   DZ_i = DZ_R + y*DRX_R
-# DX_i NO se vincula al nodo de referencia por defecto.
-# La compresion se transmite mediante cargas lineales FORCE_ARETE
-# sobre los SEG3 de alas y alma en ambos extremos.
+# 03 | APOYOS PUNTUALES SIN DIAFRAGMAS EN A, B NI M
+# En REF_A y REF_B (nudos reales del alma, y=z=0): DY=DZ=0.
+# En x=L/2: ANCHOR_M DX=0 para eliminar la traslacion axial rigida.
+# REF_M DRX=0 elimina el giro rigido torsional sin vincular la seccion.
+# Las secciones conservan su deformacion de Poisson y su alabeo libres.
+# No se imponen LIAISON_DDL ni LIAISON_SOLIDE.
 # ----------------------------------------------------------------------
-bc=p["boundary_conditions"]
-sections=p["sections"]
-equations=[]
-
-def relation(terms):
-    """Una ecuacion lineal, con coeficientes en unidades coherentes."""
-    terms=[(name,dof,float(coef)) for name,dof,coef in terms
-           if abs(coef)>1.e-15]
-    if len(terms)<2:
-        raise RuntimeError("Relacion de borde con menos de dos terminos")
-    equations.append(_F(
-        NOEUD=tuple(name for name,dof,coef in terms),
-        DDL=tuple(dof for name,dof,coef in terms),
-        COEF_MULT=tuple(coef for name,dof,coef in terms),
-        COEF_IMPO=0.))
-
-for side in ("A","B","M"):
-    section_data=sections[side]
-    ref=section_data["reference_node"]
-    nodes=section_data["nodes"]
-    if ref not in [item["name"] for item in nodes]:
-        raise RuntimeError("Nodo de referencia ausente en el extremo "+side)
-    for item in nodes:
-        name=item["name"]
-        if name==ref:
-            continue
-        y,z=float(item["y_m"]),float(item["z_m"])
-        relation(((name,"DY",1.),(ref,"DY",-1.),(ref,"DRX",z)))
-        relation(((name,"DZ",1.),(ref,"DZ",-1.),(ref,"DRX",-y)))
-
-    if side in ("A","B") and bc["restrain_warping_at_"+side.lower()]:
-        # Seccion plana en 3D: permite flexion mediante DRY y DRZ.
-        for item in nodes:
-            name=item["name"]
-            if name==ref:
-                continue
-            y,z=float(item["y_m"]),float(item["z_m"])
-            relation(((name,"DX",1.),(ref,"DX",-1.),
-                      (ref,"DRY",-z),(ref,"DRZ",y)))
-
-# REF_A y REF_B: desplazamientos transversales nulos y giro torsional
-# libre en los extremos. REF_M en x=L/2: DRX=0 para establecer la
-# referencia de giro torsional en la seccion central (sin fijar DY/DZ).
-# ANCHOR_M en x=L/2 es el UNICO nodo con DX=0 y suprime
-# la traslacion axial rigida sin impedir el alabeo de la seccion media.
-# Ningun vinculo axial medio se impone: alabeo libre en A, B y M por defecto.
-# NOTA: la seccion M es rigida en su plano, lo que puede afectar modos locales.
 supports=AFFE_CHAR_MECA(MODELE=model,
-    LIAISON_DDL=tuple(equations),
     DDL_IMPO=(
         _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
