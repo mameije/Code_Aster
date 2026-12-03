@@ -35,5 +35,8 @@
     "mpi_nbcpu": 4,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
+  },
+  "torsion_test": {
+    "torque_MNm": 0.0001
   }
 }
