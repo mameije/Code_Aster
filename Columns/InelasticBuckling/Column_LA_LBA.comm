@@ -2,8 +2,8 @@
 """Column LA/LBA, HEB 200 represented by three connected COQUE_3D plates.
 
 Follows the elastic LA/LBA formulation used in Viento and Verification C03.
-The end diaphragms are assumed rigid; their influence on warping must be
-considered when interpreting torsional eigenmodes. Units: MN-m-s.
+Las secciones extremas se acoplan solo en el plano YZ; el alabeo
+axial DX se deja libre por defecto. Unidades: MN-m-s.
 """
 from code_aster.Commands import *
 from pathlib import Path
@@ -32,11 +32,71 @@ section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
 steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
 material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(GROUP_MA="SHELL",MATER=steel))
 
-# Rigid end diaphragms preserve flexural rotations but constrain end warping.
+# ----------------------------------------------------------------------
+# 03 | APOYOS: RIGIDEZ SOLO EN EL PLANO DE LAS SECCIONES EXTREMAS
+# Para cada nodo (y,z) respecto del centro de la seccion:
+#   DY_i = DY_R - z*DRX_R
+#   DZ_i = DZ_R + y*DRX_R
+# DX_i NO se uniformiza: el alabeo axial queda libre por defecto.
+# La ecuacion de DX medio permite distribuir la fuerza axial aplicada
+# en REF_B sin imponer la igualdad de DX en toda la seccion.
+# ----------------------------------------------------------------------
+bc=p["boundary_conditions"]
+ends=p["end_sections"]
+equations=[]
+
+def relation(terms):
+    """Una ecuacion lineal, con coeficientes en unidades coherentes."""
+    terms=[(name,dof,float(coef)) for name,dof,coef in terms
+           if abs(coef)>1.e-15]
+    if len(terms)<2:
+        raise RuntimeError("Relacion de borde con menos de dos terminos")
+    equations.append(_F(
+        NOEUD=tuple(name for name,dof,coef in terms),
+        DDL=tuple(dof for name,dof,coef in terms),
+        COEF_MULT=tuple(coef for name,dof,coef in terms),
+        COEF_IMPO=0.))
+
+for side in ("A","B"):
+    section_data=ends[side]
+    ref=section_data["reference_node"]
+    nodes=section_data["nodes"]
+    if ref not in [item["name"] for item in nodes]:
+        raise RuntimeError("Nodo de referencia ausente en el extremo "+side)
+    for item in nodes:
+        name=item["name"]
+        if name==ref:
+            continue
+        y,z=float(item["y_m"]),float(item["z_m"])
+        relation(((name,"DY",1.),(ref,"DY",-1.),(ref,"DRX",z)))
+        relation(((name,"DZ",1.),(ref,"DZ",-1.),(ref,"DRX",-y)))
+
+    if bc["restrain_warping_at_"+side.lower()]:
+        # Seccion plana en 3D: permite flexion mediante DRY y DRZ.
+        for item in nodes:
+            name=item["name"]
+            if name==ref:
+                continue
+            y,z=float(item["y_m"]),float(item["z_m"])
+            relation(((name,"DX",1.),(ref,"DX",-1.),
+                      (ref,"DRY",-z),(ref,"DRZ",y)))
+    else:
+        # Unico acoplamiento axial medio (no se suprime el alabeo):
+        # DX_R = sum_i (A_i/A) DX_i.
+        wref=sum(float(item["weight"]) for item in nodes
+                 if item["name"]==ref)
+        terms=[(ref,"DX",1.-wref)]
+        terms.extend((item["name"],"DX",-float(item["weight"]))
+                     for item in nodes if item["name"]!=ref)
+        relation(terms)
+
+# Exclusivamente las traslaciones del nodo central, segun lo acordado.
+# ATENCION: DRX libre en ambos extremos deja un modo de cuerpo rigido
+# torsional; si MUMPS detecta singularidad se debe tratar por separado.
 supports=AFFE_CHAR_MECA(MODELE=model,
-    LIAISON_SOLIDE=(_F(GROUP_NO="END_A"),_F(GROUP_NO="END_B")),
+    LIAISON_DDL=tuple(equations),
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
+        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
     ))
 load=AFFE_CHAR_MECA(MODELE=model,
