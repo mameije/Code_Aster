@@ -45,7 +45,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
 
     elements = {}
     end_a, end_b = set(), set()
-    flange_a_nodes=set()
+    flange_a_nodes, flange_b_nodes = set(), set()
+    web_a_nodes, web_b_nodes = set(), set()
     for group, transverse_count, orientation in (
         ("FLANGE_TOP",ny,1),("WEB",nz,0),("FLANGE_BOTTOM",ny,-1)):
         def grid(i,j):
@@ -56,12 +57,18 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
 
         for j in range(2*transverse_count+1):
             n_a=grid(index_a,j)
+            n_b=grid(index_b,j)
             end_a.add(n_a)
-            end_b.add(grid(index_b,j))
+            end_b.add(n_b)
             if orientation:
-                # Todas las posiciones nodales (vertices y puntos medios)
-                # de ambos bordes de ala de la seccion A.
+                # Bordes transversales de ambas alas en A y B.
+                # Incluye vertices y nodos intermedios de QUAD9.
                 flange_a_nodes.add(n_a)
+                flange_b_nodes.add(n_b)
+            else:
+                # Borde transversal del alma en A y B.
+                web_a_nodes.add(n_a)
+                web_b_nodes.add(n_b)
         for j in range(transverse_count):
             for i in range(axial_elements_total):
                 a,c = 2*i,2*j
@@ -74,6 +81,14 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     ref_a=node(0,0,0)
     ref_b=node(length_m,0,0)
     ref_m=node(length_m/2,0,0)
+    # REF_A/REF_B ya reciben DY=0 individualmente. Excluirlos de
+    # WEB_A/WEB_B evita imponer una misma DDL dos veces.
+    web_a_nodes.discard(ref_a)
+    web_b_nodes.discard(ref_b)
+    if len(flange_a_nodes)!=2*(2*ny+1) or len(flange_b_nodes)!=2*(2*ny+1):
+        raise RuntimeError("Grupos nodales de alas en A/B incompletos")
+    if len(web_a_nodes)!=2*nz or len(web_b_nodes)!=2*nz:
+        raise RuntimeError("Grupos nodales de alma en A/B incompletos")
     mid_nodes={name for name,x,y,z in coords
                if abs(x-length_m/2)<1.e-10*length_m}
     if ref_a not in end_a or ref_b not in end_b:
@@ -122,6 +137,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     groups_ma.update(edge_groups)
     groups_no={
         "FLANGES_A":sorted(flange_a_nodes,key=lambda s:int(s[1:])),
+        "WEB_A":sorted(web_a_nodes,key=lambda s:int(s[1:])),
+        "FLANGES_B":sorted(flange_b_nodes,key=lambda s:int(s[1:])),
+        "WEB_B":sorted(web_b_nodes,key=lambda s:int(s[1:])),
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
         "MID_SECTION":sorted(mid_nodes,key=lambda s:int(s[1:])),
@@ -158,10 +176,14 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "mesh_x_max_m":length_m,
         "load_support_sections_x_m":[0.,length_m],
         "flange_width_elements":ny,
-        "web_height_elements":nz,"flange_a_nodes":len(flange_a_nodes),
+        "web_height_elements":nz,
+        "flange_a_nodes":len(flange_a_nodes),
+        "flange_b_nodes":len(flange_b_nodes),
+        "web_a_nodes":len(web_a_nodes),
+        "web_b_nodes":len(web_b_nodes),
         "end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
         "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"Tres superficies longitudinales COQUE_3D, sin cierres transversales ni prolongaciones. Grupo FLANGES_A para imponer DZ=0 en A durante LA/LBA."}
+        "note":"Tres superficies longitudinales COQUE_3D. Grupos FLANGES_A/B: DZ=0; WEB_A/B: DY=0, excluyendo los nodos REF_A y REF_B para evitar duplicidades."}
