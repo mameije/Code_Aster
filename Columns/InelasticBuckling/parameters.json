@@ -8,7 +8,11 @@
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
     "web_thickness_m": 0.009,
-    "end_conditions": "pinned-pinned with rigid end diaphragms"
+    "end_conditions": "pinned-pinned with in-plane rigid end sections"
+  },
+  "boundary_conditions": {
+    "restrain_warping_at_a": false,
+    "restrain_warping_at_b": false
   },
   "material": {
     "E_MN_m2": 200000,
