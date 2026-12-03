@@ -10,9 +10,47 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- The ends have **rigid diaphragms** imposed with **LIAISON_SOLIDE**. At the centroidal reference node of END_A, DX, DY, DZ and DRX are fixed. At END_B, DY and DZ are fixed. Flexural rotations remain free at both ends.
-- The diaphragms also restrain cross-sectional warping at the ends. Torsional eigenmodes must be interpreted with that restriction.
+- Each end section is **rigid only within its YZ plane**, using explicit **LIAISON_DDL** equations relative to its centroidal reference node. No LIAISON_SOLIDE is used. END_A fixes only DX, DY, DZ; END_B fixes only DY and DZ.
+- **Axial warping is free by default at both ends**, and may be suppressed independently using two booleans in parameters.json. The axial reference-node load is distributed through one area-weighted mean-DX constraint per end, without making all DX displacements equal.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
+
+## Condiciones de borde y alabeo
+
+El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**. En cada extremo se usa el nodo existente de la malla situado en `(y,z)=(0,0)` como referencia. Las relaciones lineales de compatibilidad son:
+
+$
+\begin{array}{rl}
+u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[6pt]
+u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
+\end{array}
+$
+
+Por defecto, las fibras de la seccion **no** tienen la condicion `u_{x,i}=u_{x,R}`: pueden alabear. Para transferir la fuerza axial aplicada en `REF_B` sin concentrarla en un nodo, se utiliza **solo una ecuacion** de promedio axial ponderado por area:
+
+$
+u_{x,R}=\sum_iw_i u_{x,i},\qquad\sum_iw_i=1.
+$
+
+Los pesos `w_i` se obtienen por integracion Simpson de las lineas de alas y alma con sus respectivos espesores. Esta condicion identifica el desplazamiento axial medio con el desplazamiento de referencia, **no** impone alabeo nulo.
+
+Si se activa la restriccion de alabeo, la ecuacion axial en ese extremo se sustituye por la condicion de seccion plana:
+
+$
+u_{x,i}=u_{x,R}+z_i\theta_{y,R}-y_i\theta_{z,R}.
+$
+
+Para controlar ambos extremos independientemente:
+
+~~~json
+"boundary_conditions": {
+  "restrain_warping_at_a": false,
+  "restrain_warping_at_b": false
+}
+~~~
+
+Las restricciones sobre los nodos de referencia son: `REF_A: DX=DY=DZ=0`, `REF_B: DY=DZ=0`; **no** se impone `DRX` en ningun extremo.
+
+**Advertencia de estabilidad:** al dejar libres los dos giros torsionales de referencia, subsiste un movimiento rigido alrededor de X. La matriz LA puede resultar singular; no se agrego ninguna restriccion extra que no haya sido solicitada. Antes de aceptar un nuevo resultado LBA habra que decidir como eliminar solo ese modo rigido sin alterar el comportamiento de torsion que se quiere estudiar. Las relaciones de borde son lineales y necesitaran una revision especifica antes de emplearse con giros geometricamente grandes en GNA/GNIA/GMNIA.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
@@ -50,7 +88,7 @@ All inputs are in **parameters.json**. The physical length is an independent geo
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
   "web_thickness_m": 0.009,
-  "end_conditions": "pinned-pinned with rigid end diaphragms"
+  "end_conditions": "pinned-pinned with in-plane rigid end sections"
 }
 ~~~
 
