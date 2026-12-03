@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """Geometrically nonlinear axial compression: elastic or elastoplastic Riks.
 
-This perfect-geometry analysis follows the equilibrium path with LONG_ARC.
-The constitutive law is selected from parameters.json:
+This analysis follows the perfect or geometrically imperfect column
+with LONG_ARC. The input mesh contains a normalized selected LBA mode
+only when imperfection.amplitude_over_L is nonzero.
+Constitutive model options:
   ELASTIC: ELAS.
   ELASTOPLASTIC: VMIS_ISOT_LINE, linear isotropic hardening.
-When enabled, Newton/MUMPS symmetric factorizations provide inertia
-diagnostics. No imperfection or automatic secondary branch switching.
+When enabled, Newton/MUMPS factorizations provide inertia diagnostics.
+There is no automatic switching to a secondary equilibrium branch.
 Units: MN-m-s.
 """
 from code_aster.Commands import *
@@ -65,7 +67,7 @@ else:
 material = AFFE_MATERIAU(MAILLAGE=mesh,
     AFFE=_F(TOUT="OUI", MATER=steel))
 
-# Exactly the same nodal supports as LA/LBA: no diaphragm ties.
+# Use exactly the same two nodal support groups as LA/LBA.
 supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=(
     _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0., DRX=0.),
     _F(GROUP_NO="REF_B", DY=0., DZ=0.),
