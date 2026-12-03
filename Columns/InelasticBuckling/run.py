@@ -235,9 +235,99 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
     return case
 
 
+def checksum(path: Path) -> str:
+    """Record exact source-mesh identity across LBA and imperfection runs."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def matching_lba(case: dict, lba_case: dict) -> None:
+    """Reject modal sources generated with incompatible section inputs."""
+    for key in (
+        "length_m", "E_MN_m2", "nu", "flange_thickness_m",
+        "web_thickness_m", "end_plate_thickness_m",
+        "reference_force_MN", "shell_area_m2", "shell_Iy_m4",
+        "shell_Iz_m4",
+    ):
+        if case[key] != lba_case.get(key):
+            raise ValueError("Existing LBA is inconsistent with " + key)
+
+
+def select_modal_source(p: dict, case: dict, folder: Path,
+                        perfect_mesh: Path, index: int) -> None:
+    """Map the positive-mode CSV index to the true MED NUME_ORDRE."""
+    source = ROOT / "results" / "lba" / f"M{index:02d}"
+    med = source / "Column_LBA.med"
+    table = source / "Column_LBA_modes.csv"
+    lba_mesh = source / "shell.mail"
+    lba_case_path = source / "case.json"
+    if not all(x.is_file() for x in (med, table, lba_mesh, lba_case_path)):
+        raise FileNotFoundError(
+            f"M{index:02d}: missing LBA outputs; run --stage lba first")
+    if checksum(perfect_mesh) != checksum(lba_mesh):
+        raise ValueError("LBA mesh and current perfect mesh differ")
+    matching_lba(case, json.loads(
+        lba_case_path.read_text(encoding="utf-8")))
+    with table.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    modes = {int(row["positive_mode"]): row for row in rows}
+    if len(modes) != len(rows):
+        raise ValueError("Duplicate positive-mode indices in the LBA CSV")
+    mode = int(p["imperfection"]["mode_positive"])
+    if mode not in modes:
+        raise ValueError("Selected positive mode is not present in the LBA CSV")
+    order = int(modes[mode]["NUME_ORDRE"])
+    case.update(
+        mode_positive=mode,
+        lba_order=order,
+        amplitude_over_L=float(p["imperfection"]["amplitude_over_L"]),
+        lba_med=os.path.relpath(med, folder).replace("\\", "/"),
+        perfect_mesh_sha256=checksum(perfect_mesh),
+    )
+
+
+def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
+                        perfect_mesh: Path, index: int) -> None:
+    """Require matching and previously verified normalized imperfections."""
+    source = ROOT / "results" / "imperfection" / f"M{index:02d}"
+    imperfect = source / "Column_Imperfect.mail"
+    metadata_path = source / "Column_Imperfection.json"
+    case_path = source / "case.json"
+    if not all(x.is_file() for x in (imperfect, metadata_path, case_path)):
+        raise FileNotFoundError(
+            f"M{index:02d}: imperfection missing; run --stage imperfection first")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    src_case = json.loads(case_path.read_text(encoding="utf-8"))
+    mode = int(p["imperfection"]["mode_positive"])
+    alpha = float(p["imperfection"]["amplitude_over_L"])
+    if metadata["lba_positive_mode"] != mode:
+        raise ValueError("The stored imperfection uses a different positive mode")
+    if not math.isclose(metadata["amplitude_over_L_signed"], alpha,
+                        rel_tol=0., abs_tol=1.e-14):
+        raise ValueError("The stored imperfection has a different signed amplitude")
+    if checksum(perfect_mesh) != src_case["perfect_mesh_sha256"]:
+        raise ValueError("The stored imperfection belongs to another mesh")
+    matching_lba(case, src_case)
+    requested = abs(alpha) * case["length_m"]
+    if not math.isclose(metadata["actual_max_m"], requested,
+                        rel_tol=1.e-6, abs_tol=1.e-8):
+        raise ValueError("The stored imperfection was not properly normalized")
+    shutil.copyfile(imperfect, perfect_mesh)
+    case.update(
+        imperfection=metadata,
+        perfect_mesh_sha256=src_case["perfect_mesh_sha256"],
+        input_mesh_sha256=checksum(perfect_mesh),
+    )
+
+
 def prepare(p: dict, stage: str, index: int) -> Path:
     """Build the target-size mesh and inputs for one selected analysis."""
-    folder = ROOT / "results" / stage / f"M{index:02d}"
+    if stage == "riks":
+        material = p["riks"]["material_model"].lower()
+        shape = ("perfect" if p["imperfection"]["amplitude_over_L"] == 0.
+                 else "imperfect")
+        folder = ROOT / "results" / "riks" / material / shape / f"M{index:02d}"
+    else:
+        folder = ROOT / "results" / stage / f"M{index:02d}"
     if folder.is_symlink():
         raise RuntimeError("Refusing to replace a result symlink")
     if folder.exists():
@@ -259,6 +349,10 @@ def prepare(p: dict, stage: str, index: int) -> Path:
         end_plate_thickness_m=end_plate_thickness,
     )
     case = prepare_case_data(p, stage, stats, end_plate_thickness)
+    if stage == "imperfection":
+        select_modal_source(p, case, folder, folder / "shell.mail", index)
+    elif stage == "riks" and p["imperfection"]["amplitude_over_L"] != 0.:
+        apply_imperfect_mesh(p, case, folder, folder / "shell.mail", index)
     (folder / "case.json").write_text(
         json.dumps(case, indent=2) + "\n", encoding="utf-8")
     (folder / "mesh.json").write_text(
@@ -310,11 +404,13 @@ def execute(folder: Path, stage: str, solver: str) -> None:
     if not (folder / config["expected_csv"]).is_file():
         raise RuntimeError(
             "Missing " + config["expected_csv"] + "; check " + str(logfile))
-    if stage == "gna":
+    if stage == "imperfection":
+        if not (folder / "Column_Imperfect.mail").is_file():
+            raise RuntimeError("The normalized imperfect mesh was not exported")
+    elif stage == "riks":
         case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
         if case["riks"]["pivot_diagnostics"]:
-            # Verification C03 workflow: interpret only converged steps,
-            # using the actual MUMPS/Lagrange counts from the .mess file.
+            # C03 workflow: only converged states, actual Lagrange baseline.
             add_pivot_columns(folder, stem)
     print("SOLVED:", folder, flush=True)
 
