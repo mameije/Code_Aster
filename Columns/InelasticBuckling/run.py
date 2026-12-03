@@ -21,14 +21,11 @@ def read_parameters()->dict:
     p=json.loads((ROOT/"parameters.json").read_text(encoding="utf-8"))
     if p["units"]!="MN-m-s":
         raise ValueError("This example requires MN-m-s")
-    g,s,m=p["geometry"],p["reference_section"],p["material"]
+    g,m=p["geometry"],p["material"]
     for key in ("width_m","height_m","flange_thickness_m",
-                "web_thickness_m","effective_slenderness"):
+                "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    for key in ("area_m2","Iy_m4","Iz_m4"):
-        if not 0<float(s[key])<math.inf:
-            raise ValueError("Invalid section reference: "+key)
     if g["end_conditions"]!="pinned-pinned with rigid end diaphragms":
         raise ValueError("Unexpected support idealization")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
@@ -50,11 +47,11 @@ def read_parameters()->dict:
 
 
 def reference(p:dict)->dict:
-    """Three-plate section references, distinct from the rolled HEB profile."""
-    g,s=p["geometry"],p["reference_section"]
+    """Euler references for the modeled three-plate shell section."""
+    g=p["geometry"]
     b,h,tf,tw=(float(g[k]) for k in
         ("width_m","height_m","flange_thickness_m","web_thickness_m"))
-    length=g["effective_slenderness"]*math.sqrt(min(s["Iy_m4"],s["Iz_m4"])/s["area_m2"])
+    length=float(g["length_m"])
     hw=h-tf
     zf=hw/2
     area=2*b*tf+tw*hw
