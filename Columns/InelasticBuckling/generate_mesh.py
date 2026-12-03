@@ -73,7 +73,7 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                 elements[f"Q{len(elements) + 1}"] = (group, conn)
 
     # Optional transverse COQUE_3D plates, conforming along all intersections.
-    # Their material thickness is assigned in Column_LA_LBA.comm.
+    # The consuming analysis assigns the physical shell thickness.
     cap_elements_per_end = ny * nz if end_plate_thickness_m > 0 else 0
     if cap_elements_per_end:
         for side, x in (("A", 0.0), ("B", length_m)):
@@ -131,8 +131,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                 )
                 edge_groups[group].append(seg)
 
-    # The torsion test uses end-section coordinates to construct its
-    # independent load-distribution constraints; LA/LBA uses only REF_A/B.
+    # Geometric node coordinates at the end sections can be used by
+    # an analysis to define its own boundary conditions.
     coords_by_name = {name: (x, y, z) for name, x, y, z in coords}
     sections = {}
     for side, ref, node_set in (
@@ -202,5 +202,5 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "ref_b": ref_b,
         "sections": sections,
         "topology": "Conforming QUAD9 longitudinal plates and optional end plates",
-        "note": "End plates are enabled for LA/LBA only; the torsion test uses longitudinal plates alone.",
+        "note": "Three longitudinal I-section surfaces; optional conforming transverse end plates.",
     }
