@@ -1,45 +1,97 @@
-#!/usr/bin/env python3
-"""Generate a straight SEG2 column mesh in Code_Aster ASCII format.
+# -*- coding: utf-8 -*-
+"""Minimal conforming QUAD9 I-section mesh for the COQUE_3D column.
 
-The column lies on global X, from X=0 to X=L, with local Y parallel
-to global Y. Length and nominal element size are expressed in metres.
-This routine never invokes Code_Aster and has no external dependencies.
+The top flange, web and bottom flange share nodes at their intersections.
+Fillets are intentionally omitted in this three-plate benchmark.
 """
 from __future__ import annotations
-
 import math
 from pathlib import Path
 
 
-def generate_mesh(destination: Path, length_m: float, nominal_size_m: float) -> dict:
-    """Write a conforming SEG2 mesh and end-node groups."""
-    if not all(math.isfinite(v) and v > 0.0 for v in (length_m, nominal_size_m)):
-        raise ValueError("Length and element size must be finite and positive")
-    count = max(2, int(math.floor(length_m / nominal_size_m + 0.5)))
-    actual_size = length_m / count
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("w", encoding="ascii", newline="\n") as output:
-        output.write("TITRE\n SHANLEY COLUMN SEG2\nFINSF\nCOOR_3D\n")
-        for i in range(count + 1):
-            output.write(f"N{i+1} {i * actual_size:.15g} 0. 0.\n")
-        output.write("FINSF\nSEG2\n")
-        for i in range(count):
-            output.write(f"E{i+1} N{i+1} N{i+2}\n")
-        output.write("FINSF\nGROUP_MA NOM=COLUMN\n")
-        for start in range(1, count + 1, 8):
-            output.write(" " + " ".join(
-                f"E{i}" for i in range(start, min(start + 8, count + 1))
-            ) + "\n")
-        output.write("FINSF\nGROUP_NO NOM=END_A\n N1\nFINSF\n")
-        output.write(f"GROUP_NO NOM=END_B\n N{count+1}\nFINSF\nFIN\n")
+def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dict:
+    b = float(section["width_m"])
+    h = float(section["height_m"])
+    tf = float(section["flange_thickness_m"])
+    tw = float(section["web_thickness_m"])
+    nx, ny, nz = (mesh[k] for k in (
+        "axial_elements", "flange_width_elements", "web_height_elements"))
+    if not all(math.isfinite(v) and v > 0 for v in (b, h, tf, tw, length_m)):
+        raise ValueError("Invalid section dimensions or column length")
+    if 2*tf >= h or tw >= b:
+        raise ValueError("Invalid plate thicknesses")
+    if any(type(n) is not int or n < 2 for n in (nx,ny,nz)):
+        raise ValueError("All QUAD9 element counts must be integers >= 2")
+    zf = (h-tf)/2
+
+    # Shared coordinate lookup makes the web-to-flange connection conforming.
+    nodes = {}
+    coords = []
+    def node(x,y,z):
+        key = tuple(round(float(v),12) for v in (x,y,z))
+        if key not in nodes:
+            nodes[key] = f"N{len(nodes)+1}"
+            coords.append((nodes[key],*key))
+        return nodes[key]
+
+    elements = {}
+    end_a, end_b = set(), set()
+    for group, transverse_count, orientation in (
+        ("FLANGE_TOP",ny,1),("WEB",nz,0),("FLANGE_BOTTOM",ny,-1)):
+        def grid(i,j):
+            x = length_m*i/(2*nx)
+            if orientation:
+                return node(x,-b/2+b*j/(2*transverse_count),orientation*zf)
+            return node(x,0.0,-zf+2*zf*j/(2*transverse_count))
+
+        for j in range(2*transverse_count+1):
+            end_a.add(grid(0,j))
+            end_b.add(grid(2*nx,j))
+        for j in range(transverse_count):
+            for i in range(nx):
+                a,c = 2*i,2*j
+                conn = [
+                    grid(a,c),grid(a+2,c),grid(a+2,c+2),grid(a,c+2),
+                    grid(a+1,c),grid(a+2,c+1),grid(a+1,c+2),
+                    grid(a,c+1),grid(a+1,c+1)]
+                elements[f"Q{len(elements)+1}"]=(group,conn)
+
+    ref_a=node(0,0,0)
+    ref_b=node(length_m,0,0)
+    if ref_a not in end_a or ref_b not in end_b:
+        raise RuntimeError("No active centroidal web reference nodes at the ends")
+
+    groups_ma={group:[eid for eid,(part,_) in elements.items() if part==group]
+               for group in ("FLANGE_TOP","WEB","FLANGE_BOTTOM")}
+    groups_ma["SHELL"]=list(elements)
+    groups_no={
+        "END_A":sorted(end_a,key=lambda s:int(s[1:])),
+        "END_B":sorted(end_b,key=lambda s:int(s[1:])),
+        "REF_A":[ref_a],"REF_B":[ref_b]}
+    def group_write(stream,keyword,name,ids):
+        stream.write(f"{keyword} NOM={name}\n")
+        for i in range(0,len(ids),8):
+            stream.write(" "+" ".join(ids[i:i+8])+"\n")
+        stream.write("FINSF\n")
+
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open("w",encoding="ascii",newline="\n") as out:
+        out.write("TITRE\n HEB 200 COQUE3D QUAD9\nFINSF\nCOOR_3D\n")
+        for name,x,y,z in coords:
+            out.write(f"{name} {x:.15g} {y:.15g} {z:.15g}\n")
+        out.write("FINSF\nQUAD9\n")
+        for eid,(_,conn) in elements.items():
+            out.write(f"{eid} "+" ".join(conn[:4])+"\n "+" ".join(conn[4:])+"\n")
+        out.write("FINSF\n")
+        for name,ids in groups_ma.items():
+            group_write(out,"GROUP_MA",name,ids)
+        for name,ids in groups_no.items():
+            group_write(out,"GROUP_NO",name,ids)
+        out.write("FIN\n")
     return {
-        "num_elements": count,
-        "num_nodes": count + 1,
-        "nominal_size_m": nominal_size_m,
-        "actual_size_m": actual_size,
-        "length_m": length_m,
-        "group_ma": "COLUMN",
-        "end_a": "END_A",
-        "end_b": "END_B",
-        "orientation": "beam axis global X; local Y global Y",
-    }
+        "num_elements":len(elements),"num_nodes":len(nodes),
+        "axial_elements":nx,"flange_width_elements":ny,
+        "web_height_elements":nz,"end_a_nodes":len(end_a),
+        "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
+        "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
+        "note":"Fillets omitted; rigid end diaphragms specified in the comm file"}

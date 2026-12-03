@@ -1,119 +1,81 @@
-# HEB 200 column — elastic multifiber verification
+# HEB 200 — COQUE_3D column verification
 
-**Scope:** exclusively a **POU_D_EM** multifiber beam model. The former **POU_D_E** elastic LBA, its modal postprocessing, and the separate analytical nonlinear-material preflight are not part of this example.
+**Status:** standalone elastic LA/LBA example prepared. **Not yet run with Code_Aster 18.1.8.** The first solver run and eigenvector inspection are required before accepting the model.
 
-**Status:** Code_Aster 18.1.8 input prepared, but the elastic multifiber solver run has **not** been verified yet. Units: **MN–m–s**.
+The file organization follows the small, reproducible examples in **CodeAster-Verification**. The LA/LBA structural operators follow **Viento**. There are no cluster scripts, external campaigns, KC supervisors or automatic stopping rules.
 
-## Geometry
+## Structural model
 
-A straight HEB 200 is discretized with SEG2 elements along global X. Its independent tabulated properties are:
+- HEB 200, longitudinal axis **X**, rolled-section weak-axis slenderness **50**, length approximately **2.53245 m**.
+- Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
+- **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
+- The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
+- The ends have **rigid diaphragms** imposed with **LIAISON_SOLIDE**. At the centroidal reference node of END_A, DX, DY, DZ and DRX are fixed. At END_B, DY and DZ are fixed. Flexural rotations remain free at both ends.
+- The diaphragms also restrain cross-sectional warping at the ends. Torsional eigenmodes must be interpreted with that restriction.
+- Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
-| Property | Value |
-| --- | ---: |
-| A | 0.007808 m² |
-| Iy | 5.696e-5 m⁴ |
-| Iz | 2.003e-5 m⁴ |
-| Jx, Saint-Venant | 5.959e-7 m⁴ |
-| E | 200000 MN/m² |
-| Nu | 0.30 |
-| Weak-axis slenderness | 50 |
+The physical length uses the weak-axis radius of gyration of the **tabulated rolled profile**. Analytical Euler loads are instead computed using the **simplified three-plate shell section**, so the reference remains consistent with the finite element geometry.
 
-The column length is defined by
+## Analytical checks
 
-$$
-\begin{array}{rl}
-r&=\sqrt{\dfrac{I_{\mathrm{weak}}}{A}}\\[6pt]
-L&=\dfrac{\lambda r}{K}
-\end{array}
-$$
-
-with K=1 and L approximately 2.53245 m.
-
-END_A restrains DX, DY, DZ and DRX; END_B restrains DY and DZ. The bending rotations are free at both ends, and DX is free at END_B.
-
-## Increase the number of fibers
-
-The parametric cross-section is defined in the **fiber_section** block of **parameters.json**. It contains width, height, flange/web thicknesses, root radius, and four mesh controls:
-
-~~~json
-"flange_width_subdivisions": 10,
-"flange_thickness_subdivisions": 3,
-"web_height_subdivisions": 16,
-"fillet_bands": 8
-~~~
-
-Each rectangular subdivision contributes four Gauss fibers; each circular-root band contributes eight. The total fiber count is
-
-$$
-N_f=8n_{\mathrm{fw}}n_{\mathrm{ft}}+8n_{\mathrm{web}}+32n_{\mathrm{fillet}}.
-$$
-
-The default is **624 fibers**. For example, increasing the controls to **20, 3, 32, 16** gives **1248 fibers**. No Python or Code_Aster source editing is needed.
-
-The cross-section quadrature computes
+Let b be the flange width, h the overall depth, tf the flange thickness, tw the web thickness, hw=h−tf the distance between flange midsurfaces, and zf=hw/2.
 
 $$
 \begin{array}{rl}
-A_f&=\displaystyle\sum_kA_k\\[7pt]
-I_{y,f}&=\displaystyle\sum_kA_kz_k^2\\[7pt]
-I_{z,f}&=\displaystyle\sum_kA_ky_k^2\\[7pt]
-S_y&=\displaystyle\sum_kA_ky_k\\[7pt]
-S_z&=\displaystyle\sum_kA_kz_k
+A_s&=2bt_f+h_wt_w\\[6pt]
+I_{y,s}&=2\left(bt_fz_f^2+\dfrac{bt_f^3}{12}\right)+\dfrac{t_wh_w^3}{12}\\[8pt]
+I_{z,s}&=\dfrac{2t_fb^3}{12}+\dfrac{h_wt_w^3}{12}
 \end{array}
 $$
 
-and checks the area, inertias and first moments against the reference section. For 624 fibers the differences are approximately **+0.000382% (A)**, **+0.001894% (Iy)** and **+0.018174% (Iz)**. All fiber positions and areas are exported in **section_fibers.csv**.
+The corresponding Euler benchmarks are
 
-## Increase the number of beam elements
+$$
+P_{E,i}=\dfrac{\pi^2EI_{i,s}}{L^2}.
+$$
 
-A separate list directly controls the **exact number of longitudinal SEG2 elements**:
+For the initial geometry, **A_s=0.007665 m²**, **Iy,s=5.619871875×10⁻⁵ m⁴**, **Iz,s=2.001123875×10⁻⁵ m⁴**. These give approximately **6.15918 MN** (weak axis) and **17.29717 MN** (strong axis).
 
-~~~json
-"mesh_element_counts": [10, 20, 40, 80]
-~~~
+**The first LBA eigenvalue is not assumed to be an Euler bending mode.** Interpret modes from their eigenvectors in ParaView and then compare the relevant flexural modes against Euler.
 
-Use **--mesh-index 1** for 10 elements, index 2 for 20, and so on; edit or extend the array for further refinement. Increasing the longitudinal number of elements does not change the integration fibers in each section, and vice versa.
+## Parameters and meshes
 
-## Material choice and elastic tests
-
-The material block currently specifies:
+All inputs are in **parameters.json**:
 
 ~~~json
-"material": {
-  "selected": "elastic",
-  "E_MN_m2": 200000,
-  "nu": 0.3
-}
+"mesh_element_counts": [10, 20, 40, 80],
+"flange_width_elements": 4,
+"web_height_elements": 4,
+"lba_num_modes": 12
 ~~~
 
-The elastic law is implemented using **DEFI_COMPOR / MULTIFIBRE / ELAS** and **STAT_NON_LINE**, with **GROT_GDEP**. A nonelastic selection raises an explicit error until an elastoplastic material law has been implemented and validated.
+M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase the numbers independently to study mesh convergence.
 
-Three small-load cases use the same supports and section:
+The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
 
-| Case | Applied load at END_B | Measured DOF | Small-deformation reference |
-| --- | --- | --- | --- |
-| axial | FX = -0.01 MN | DX | \(P_aL/(EA_f)\) |
-| bending_y | MY = +0.001 MN·m | DRY | \(M_yL/(3EI_{y,f})\) |
-| bending_z | MZ = +0.001 MN·m | DRZ | \(M_zL/(3EI_{z,f})\) |
+## Commands
 
-For bending, the load is a **single end moment** acting on the simply-supported beam, not constant curvature. With GROT_GDEP enabled, the numerical results should approach the linear-elastic references as the applied loads decrease.
-
-## Run
-
-From **Columns/InelasticBuckling/**:
+Run from **Columns/InelasticBuckling/**:
 
 ~~~bash
-python3 run.py --stage fiber --material elastic --mesh-index 1 --prepare-only
-python3 run.py --stage fiber --material elastic --mesh-index 1
-python3 run.py --stage fiber --material elastic
+# Prepare inputs without Code_Aster
+python3 run.py --stage lba --mesh-index 1 --prepare-only
+
+# Execute M01 LA/LBA
+python3 run.py --stage lba --mesh-index 1
+
+# Execute all configured mesh densities
+python3 run.py --stage lba
 ~~~
 
-The first command only prepares M01; the second runs three independent Code_Aster elastic checks; the third runs every configured longitudinal mesh. Omit **--material** to use the selected JSON material, or supply **--aster COMMAND** for a different Code_Aster launcher.
+Each case is isolated in **results/lba/Mxx/**. It has shell.mail, case.json, mesh.json, Column_LA_LBA.comm, Column_LA_LBA.export and, after a successful solver run, Column_LA.med, Column_LBA.med, Column_LBA_modes.csv and solver diagnostics.
 
-Output is written under **results/fiber/Mxx/**: the subdirectories **axial**, **bending_y** and **bending_z** contain the individual results, and a completed run writes **validation.csv**. Preparing a mesh replaces that Mxx result directory; close ParaView files from it before rerunning on WSL-mounted Windows disks.
+Re-running a mesh removes its Mxx directory. When working under a Windows-mounted directory in WSL, close ParaView files loaded from that directory beforehand.
 
-## Verification boundary and next steps
+## Later analyses — not implemented yet
 
-The quadrature and files for the three elastic tests are prepared. **Code_Aster execution, convergence, MED output and numerical displacements have not yet been checked on the actual solver.** The model does not yet solve an elastic bifurcation eigenproblem, postbuckling or plasticity. Those are later stages of the **same multifiber model**, not reasons to reintroduce a POU_D_E model.
+Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Column_GNIA_Riks.comm** and **Column_GMNIA_Riks.comm**. The implementation should follow the concise **C03 Verification** workflow, not the multi-machine infrastructure of Viento.
 
-**Torsion caution:** the open-section warping of HEB 200 is not captured automatically by adding longitudinal fibers. The independent Saint-Venant constant Jx does not replace a restrained-warping formulation.
+The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
+
+**Validation boundary:** the Python generator and input preparation can be checked without Code_Aster. The new COQUE_3D LA/LBA, its boundary multipoint constraints, modes and MED outputs have **not yet been solver-validated**.

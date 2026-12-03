@@ -1,103 +1,146 @@
 #!/usr/bin/env python3
-"""Prepare or run elastic HEB 200 POU_D_EM multifiber verification.
+"""Small Verification-style LA/LBA launcher for the HEB 200 shell column.
 
-Only the multifiber model is retained in this example. The selected
-material law is configured in parameters.json; ELAS is the only FE
-law implemented so far. Nonelastic selections fail explicitly.
+  python3 run.py --stage lba --mesh-index 1
+  python3 run.py --stage lba --mesh-index 1 --prepare-only
+  python3 run.py --stage lba      # all four meshes
 """
 from __future__ import annotations
-
 import argparse
 import json
 import math
 from pathlib import Path
+import shutil
+import subprocess
+from generate_mesh import generate_mesh
 
-ROOT = Path(__file__).resolve().parent
-
-
-def positive_number(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{name} must be a positive finite number")
-    result = float(value)
-    if not math.isfinite(result) or result <= 0:
-        raise ValueError(f"{name} must be a positive finite number")
-    return result
+ROOT=Path(__file__).resolve().parent
 
 
-def load_parameters() -> dict:
-    data = json.loads((ROOT/"parameters.json").read_text(encoding="utf-8"))
-    if data.get("units") != "MN-m-s":
-        raise ValueError("The supported unit system is MN-m-s")
-
-    section = data["section"]
-    for key in ("area_m2", "Iy_m4", "Iz_m4", "Jx_m4"):
-        positive_number(section[key], "section."+key)
-    if section.get("buckling_axis") not in ("weak", "strong"):
-        raise ValueError("section.buckling_axis must be weak or strong")
-
-    geometry = data["geometry"]
-    positive_number(geometry["effective_slenderness"], "geometry.effective_slenderness")
-    positive_number(geometry["effective_length_factor"], "geometry.effective_length_factor")
-    if geometry["end_conditions"] != "pinned-pinned" or geometry["effective_length_factor"] != 1:
-        raise ValueError("Current elastic reference requires pinned-pinned with K=1")
-
-    material = data["material"]
-    positive_number(material["E_MN_m2"], "material.E_MN_m2")
-    nu = material["nu"]
-    if isinstance(nu, bool) or not isinstance(nu, (float, int)) or not math.isfinite(nu) or not -1 < nu < 0.5:
-        raise ValueError("material.nu must be between -1 and 0.5")
-
-    counts = data.get("mesh_element_counts")
-    if not isinstance(counts, list) or not counts or any(type(n) is not int or n < 2 for n in counts):
-        raise ValueError("mesh_element_counts must be a nonempty list of integers >= 2")
-    if len(counts) != len(set(counts)):
-        raise ValueError("mesh_element_counts must contain distinct element counts")
-
-    resources = data.get("solver_resources", {})
-    for key in ("ncpus", "mpi_nbcpu", "memory_limit_MB", "time_limit_s"):
-        if type(resources.get(key)) is not int or resources[key] < 1:
-            raise ValueError(f"solver_resources.{key} must be a positive integer")
-
-    # Shape and quadrature counts are further validated by fiber_section.make_fibers().
-    if not isinstance(data.get("fiber_section"), dict):
-        raise ValueError("Missing fiber_section settings")
-    if not isinstance(data.get("fiber_elastic"), dict):
-        raise ValueError("Missing fiber_elastic load settings")
-    return data
+def read_parameters()->dict:
+    p=json.loads((ROOT/"parameters.json").read_text(encoding="utf-8"))
+    if p["units"]!="MN-m-s":
+        raise ValueError("This example requires MN-m-s")
+    g,s,m=p["geometry"],p["reference_section"],p["material"]
+    for key in ("width_m","height_m","flange_thickness_m",
+                "web_thickness_m","effective_slenderness"):
+        if not 0<float(g[key])<math.inf:
+            raise ValueError("Invalid geometry parameter: "+key)
+    for key in ("area_m2","Iy_m4","Iz_m4"):
+        if not 0<float(s[key])<math.inf:
+            raise ValueError("Invalid section reference: "+key)
+    if g["end_conditions"]!="pinned-pinned with rigid end diaphragms":
+        raise ValueError("Unexpected support idealization")
+    if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
+        raise ValueError("Invalid elastic material")
+    counts=p.get("mesh_element_counts",[])
+    if not counts or any(type(n) is not int or n<2 for n in counts):
+        raise ValueError("mesh_element_counts must list integers >= 2")
+    for key in ("flange_width_elements","web_height_elements","lba_num_modes"):
+        if type(p[key]) is not int or p[key]<1:
+            raise ValueError(key+" must be a positive integer")
+    if p["flange_width_elements"]<2 or p["web_height_elements"]<2:
+        raise ValueError("At least two transverse elements per plate")
+    if not 0<float(p["reference_force_MN"])<math.inf:
+        raise ValueError("Invalid reference force")
+    for key in ("ncpus","mpi_nbcpu","memory_limit_MB","time_limit_s"):
+        if type(p["resources"][key]) is not int or p["resources"][key]<1:
+            raise ValueError("Invalid resource: "+key)
+    return p
 
 
-def column_length(data: dict) -> float:
-    """Compute the physical length for a selected principal-axis slenderness."""
-    s, g = data["section"], data["geometry"]
-    inertia = min(s["Iy_m4"], s["Iz_m4"]) if s["buckling_axis"] == "weak" else max(s["Iy_m4"], s["Iz_m4"])
-    radius = math.sqrt(inertia / s["area_m2"])
-    return g["effective_slenderness"] * radius / g["effective_length_factor"]
+def reference(p:dict)->dict:
+    """Three-plate section references, distinct from the rolled HEB profile."""
+    g,s=p["geometry"],p["reference_section"]
+    b,h,tf,tw=(float(g[k]) for k in
+        ("width_m","height_m","flange_thickness_m","web_thickness_m"))
+    length=g["effective_slenderness"]*math.sqrt(min(s["Iy_m4"],s["Iz_m4"])/s["area_m2"])
+    hw=h-tf
+    zf=hw/2
+    area=2*b*tf+tw*hw
+    iy=2*(b*tf*zf*zf+b*tf**3/12)+tw*hw**3/12
+    iz=2*tf*b**3/12+hw*tw**3/12
+    e=p["material"]["E_MN_m2"]
+    return {
+        "length_m":length,"shell_area_m2":area,
+        "shell_Iy_m4":iy,"shell_Iz_m4":iz,
+        "Euler_weak_MN":math.pi**2*e*min(iy,iz)/length**2,
+        "Euler_strong_MN":math.pi**2*e*max(iy,iz)/length**2}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=("fiber",), default="fiber",
-                        help="Elastic multifiber verification (only implemented stage)")
-    parser.add_argument("--material", default=None,
-                        help="Fiber material choice (currently elastic only; default from parameters.json)")
-    parser.add_argument("--mesh-index", type=int, default=None,
-                        help="1-based index into mesh_element_counts; omitted runs all configured meshes")
-    parser.add_argument("--prepare-only", action="store_true",
-                        help="Prepare the input files without running Code_Aster")
-    parser.add_argument("--aster", default="run_aster",
-                        help="Code_Aster launcher (default: run_aster)")
-    args = parser.parse_args()
-    data = load_parameters()
-    selected = data["material"]["selected"] if args.material is None else args.material
-    if selected != "elastic":
-        parser.error(f"Material {selected!r} is not yet implemented for POU_D_EM; only elastic is available")
-    counts = data["mesh_element_counts"]
-    if args.mesh_index is not None and not 1 <= args.mesh_index <= len(counts):
+def prepare(p:dict,index:int)->Path:
+    folder=ROOT/"results"/"lba"/f"M{index:02d}"
+    if folder.is_symlink():
+        raise RuntimeError("Refusing to replace a result symlink")
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    r=reference(p)
+    g=p["geometry"]
+    stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
+        "axial_elements":p["mesh_element_counts"][index-1],
+        "flange_width_elements":p["flange_width_elements"],
+        "web_height_elements":p["web_height_elements"]})
+    case={
+        **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
+        "flange_thickness_m":g["flange_thickness_m"],
+        "web_thickness_m":g["web_thickness_m"],
+        "reference_force_MN":p["reference_force_MN"],
+        "lba_num_modes":p["lba_num_modes"]}
+    (folder/"case.json").write_text(json.dumps(case,indent=2)+"\n",encoding="utf-8")
+    (folder/"mesh.json").write_text(json.dumps(stats,indent=2)+"\n",encoding="utf-8")
+    stem="Column_LA_LBA"
+    shutil.copy2(ROOT/(stem+".comm"),folder/(stem+".comm"))
+    res=p["resources"]
+    export=(
+        f"P time_limit {res['time_limit_s']}\n"
+        f"P memory_limit {res['memory_limit_MB']}\n"
+        f"P ncpus {res['ncpus']}\n"
+        f"P mpi_nbcpu {res['mpi_nbcpu']}\n"
+        f"F comm {stem}.comm D 1\n"
+        f"F mess {stem}.mess R 6\n"
+        "F rmed Column_LA.med R 80\n"
+        "F rmed Column_LBA.med R 81\n")
+    (folder/(stem+".export")).write_text(export,encoding="utf-8")
+    print(f"PREPARED: M{index:02d} | {stats['num_elements']} QUAD9 | "
+          f"{stats['num_nodes']} nodes | {folder}",flush=True)
+    return folder
+
+
+def execute(folder:Path,solver:str)->None:
+    cmd=shutil.which(solver) or (solver if Path(solver).is_file() else None)
+    if cmd is None:
+        raise FileNotFoundError("Code_Aster launcher not found: "+solver)
+    logfile=folder/"Column_LA_LBA.log"
+    with logfile.open("w",encoding="utf-8") as stream:
+        status=subprocess.run([cmd,"Column_LA_LBA.export"],cwd=folder,
+            stdout=stream,stderr=subprocess.STDOUT,check=False).returncode
+    if status:
+        raise RuntimeError(f"Code_Aster returned {status}; inspect {logfile}")
+    if not (folder/"Column_LBA_modes.csv").is_file():
+        raise RuntimeError("Missing numerical LBA CSV; inspect "+str(logfile))
+    print("SOLVED:",folder,flush=True)
+
+
+def main()->None:
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage",choices=("lba",),default="lba")
+    parser.add_argument("--mesh-index",type=int,default=None)
+    parser.add_argument("--prepare-only",action="store_true")
+    parser.add_argument("--aster",default="run_aster")
+    args=parser.parse_args()
+    p=read_parameters()
+    counts=p["mesh_element_counts"]
+    if args.mesh_index is not None and not 1<=args.mesh_index<=len(counts):
         parser.error(f"--mesh-index must be between 1 and {len(counts)}")
+    if not args.prepare_only and not (shutil.which(args.aster) or Path(args.aster).is_file()):
+        parser.error("run_aster not found; activate Code_Aster or use --prepare-only")
+    indices=range(1,len(counts)+1) if args.mesh_index is None else (args.mesh_index,)
+    for index in indices:
+        folder=prepare(p,index)
+        if not args.prepare_only:
+            execute(folder,args.aster)
 
-    from fiber_elastic import run_fiber
-    run_fiber(data, args.mesh_index, args.prepare_only, args.aster, column_length(data))
 
-
-if __name__ == "__main__":
+if __name__=="__main__":
     main()
