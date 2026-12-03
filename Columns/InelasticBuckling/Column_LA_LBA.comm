@@ -34,7 +34,7 @@ steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
 material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 
 # ----------------------------------------------------------------------
-# 03 | APOYOS: RIGIDEZ SOLO EN EL PLANO DE LAS SECCIONES EXTREMAS
+# 03 | APOYOS: SECCIONES A, B Y M (X=L/2) RIGIDAS EN PLANO YZ
 # Para cada nodo (y,z) respecto del centro de la seccion:
 #   DY_i = DY_R - z*DRX_R
 #   DZ_i = DZ_R + y*DRX_R
@@ -43,7 +43,7 @@ material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 # sobre los SEG3 de alas y alma en ambos extremos.
 # ----------------------------------------------------------------------
 bc=p["boundary_conditions"]
-ends=p["end_sections"]
+sections=p["sections"]
 equations=[]
 
 def relation(terms):
@@ -58,8 +58,8 @@ def relation(terms):
         COEF_MULT=tuple(coef for name,dof,coef in terms),
         COEF_IMPO=0.))
 
-for side in ("A","B"):
-    section_data=ends[side]
+for side in ("A","B","M"):
+    section_data=sections[side]
     ref=section_data["reference_node"]
     nodes=section_data["nodes"]
     if ref not in [item["name"] for item in nodes]:
@@ -72,7 +72,7 @@ for side in ("A","B"):
         relation(((name,"DY",1.),(ref,"DY",-1.),(ref,"DRX",z)))
         relation(((name,"DZ",1.),(ref,"DZ",-1.),(ref,"DRX",-y)))
 
-    if bc["restrain_warping_at_"+side.lower()]:
+    if side in ("A","B") and bc["restrain_warping_at_"+side.lower()]:
         # Seccion plana en 3D: permite flexion mediante DRY y DRZ.
         for item in nodes:
             name=item["name"]
@@ -82,16 +82,18 @@ for side in ("A","B"):
             relation(((name,"DX",1.),(ref,"DX",-1.),
                       (ref,"DRY",-z),(ref,"DRZ",y)))
 
-# En REF_A se fija el giro generalizado DRX para eliminar la rotacion
-# rigida de toda la columna; DY y DZ se restringen en REF_A y REF_B.
-# Un solo nodo fisico del alma (ANCHOR_A, distinto de REF_A) tiene DX=0
-# para eliminar la traslacion axial rigida sin imponer DX=0 al nodo central
-# ni un desplazamiento axial medio a toda la seccion.
+# REF_A y REF_B: desplazamientos transversales nulos y giro torsional
+# libre en los extremos. REF_M en x=L/2: DRX=0 para establecer la
+# referencia de giro torsional en la seccion central (sin fijar DY/DZ).
+# ANCHOR_A es el UNICO nodo con DX=0 y suprime la traslacion axial rigida.
+# Ningun vinculo axial medio se impone: alabeo libre en A, B y M por defecto.
+# NOTA: la seccion M es rigida en su plano, lo que puede afectar modos locales.
 supports=AFFE_CHAR_MECA(MODELE=model,
     LIAISON_DDL=tuple(equations),
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DY=0.,DZ=0.,DRX=0.),
+        _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
+        _F(GROUP_NO="REF_M",DRX=0.),
         _F(GROUP_NO="ANCHOR_A",DX=0.),
     ))
 # ----------------------------------------------------------------------
