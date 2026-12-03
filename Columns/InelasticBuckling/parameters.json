@@ -3,17 +3,12 @@
   "units": "MN-m-s",
   "geometry": {
     "profile": "HEB 200",
+    "length_m": 2.53244823389878,
     "width_m": 0.2,
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
     "web_thickness_m": 0.009,
-    "effective_slenderness": 50,
     "end_conditions": "pinned-pinned with rigid end diaphragms"
-  },
-  "reference_section": {
-    "area_m2": 0.007808,
-    "Iy_m4": 0.00005696,
-    "Iz_m4": 0.00002003
   },
   "material": {
     "E_MN_m2": 200000,
