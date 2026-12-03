@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""Geometrically nonlinear axial compression: elastic or elastoplastic Riks.
+
+This perfect-geometry analysis follows the equilibrium path with LONG_ARC.
+The constitutive law is selected from parameters.json:
+  ELASTIC: ELAS.
+  ELASTOPLASTIC: VMIS_ISOT_LINE, linear isotropic hardening.
+When enabled, Newton/MUMPS symmetric factorizations provide inertia
+diagnostics. No imperfection or automatic secondary branch switching.
+Units: MN-m-s.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+from mpi4py import MPI
+import csv
+import json
+import math
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+r = p["riks"]
+E, nu = float(p["E_MN_m2"]), float(p["nu"])
+material_model = str(p["material_model"])
+if material_model not in ("ELASTIC", "ELASTOPLASTIC"):
+    raise ValueError("Unknown material_model")
+tf, tw = float(p["flange_thickness_m"]), float(p["web_thickness_m"])
+t_end = float(p["end_plate_thickness_m"])
+P_ref = float(p["reference_force_MN"])
+area = float(p["shell_area_m2"])
+scale = float(r["arc_scale_factor"])
+total = float(r["total_arc_length_m"])
+max_steps = int(r["max_steps"])
+if not all(v > 0. for v in (E, tf, tw, t_end, P_ref, area, scale, total)):
+    raise ValueError("Invalid Riks geometry, material, or continuation inputs")
+if max_steps < 1:
+    raise ValueError("max_steps must be positive")
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+             FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+model = AFFE_MODELE(MAILLAGE=mesh,
+    AFFE=_F(TOUT="OUI", PHENOMENE="MECANIQUE", MODELISATION="COQUE_3D"))
+section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
+    _F(GROUP_MA=("FLANGE_TOP", "FLANGE_BOTTOM"),
+       EPAIS=tf, VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA="WEB", EPAIS=tw, VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA=("END_PLATE_A", "END_PLATE_B"),
+       EPAIS=t_end, VECTEUR=(0., 1., 0.)),
+))
+# Both options use identical shell geometry, edge loading and supports.
+# Only the constitutive relation and its material parameters change.
+if material_model == "ELASTOPLASTIC":
+    sigma_y = float(p["yield_stress_MN_m2"])
+    tangent = float(p["hardening_tangent_MN_m2"])
+    if not (sigma_y > 0. and 0. <= tangent < E):
+        raise ValueError("Require yield stress >0 and 0 <= hardening tangent < E")
+    steel = DEFI_MATERIAU(
+        ELAS=_F(E=E, NU=nu),
+        ECRO_LINE=_F(SY=sigma_y, D_SIGM_EPSI=tangent))
+    relation = "VMIS_ISOT_LINE"
+else:
+    steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
+    relation = "ELAS"
+material = AFFE_MATERIAU(MAILLAGE=mesh,
+    AFFE=_F(TOUT="OUI", MATER=steel))
+
+# Exactly the same nodal supports as LA/LBA: no diaphragm ties.
+supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=(
+    _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0., DRX=0.),
+    _F(GROUP_NO="REF_B", DY=0., DZ=0.),
+))
+
+# Balanced axial line forces on the original longitudinal-plate edges.
+# The end plates carry no directly applied line loads.
+q_flange = P_ref * tf / area
+q_web = P_ref * tw / area
+compression = AFFE_CHAR_MECA(MODELE=model, FORCE_ARETE=(
+    _F(GROUP_MA=("TOP_FLANGE_A", "BOTTOM_FLANGE_A"), FX=+q_flange),
+    _F(GROUP_MA="WEB_EDGE_A", FX=+q_web),
+    _F(GROUP_MA=("TOP_FLANGE_B", "BOTTOM_FLANGE_B"), FX=-q_flange),
+    _F(GROUP_MA="WEB_EDGE_B", FX=-q_web),
+))
+excitation = (
+    _F(CHARGE=supports, TYPE_CHARGE="FIXE_CSTE"),
+    _F(CHARGE=compression, TYPE_CHARGE="FIXE_PILO"),
+)
+
+# Arc-length control: the native pseudo-time is scale * arc_length_m.
+# The all-nodes displacement metric is mesh dependent; the requested
+# arc length is a continuation parameter, not a point displacement.
+failure = _F(EVENEMENT="ERREUR", ACTION="DECOUPE",
+    SUBD_METHODE="MANUEL",
+    SUBD_PAS=int(r["failure_subdivision_count"]),
+    SUBD_NIVEAU=int(r["failure_subdivision_levels"]))
+if r["step_mode"] == "AUTO":
+    initial = float(r["initial_arc_step_m"])
+    base = DEFI_LIST_REEL(DEBUT=0., INTERVALLE=(
+        _F(JUSQU_A=initial*scale, NOMBRE=1),
+        _F(JUSQU_A=total*scale, NOMBRE=1),
+    ))
+    instants = DEFI_LIST_INST(METHODE="AUTO",
+        DEFI_LIST=_F(LIST_INST=base,
+            PAS_MINI=float(r["min_arc_step_m"])*scale,
+            PAS_MAXI=float(r["max_arc_step_m"])*scale,
+            NB_PAS_MAXI=max_steps),
+        ADAPTATION=_F(EVENEMENT="SEUIL", NOM_PARA="NB_ITER_NEWTON",
+            CRIT_COMP="LE", VALE_I=int(r["fast_newton_iterations"]),
+            NB_INCR_SEUIL=2, MODE_CALCUL_TPLUS="FIXE",
+            PCENT_AUGM=float(r["step_increase_percent"])),
+        ECHEC=failure)
+elif r["step_mode"] == "FIXED":
+    nsteps = math.ceil(total / float(r["fixed_arc_step_m"]))
+    if nsteps > max_steps:
+        raise ValueError("FIXED nominal step count exceeds max_steps")
+    base = DEFI_LIST_REEL(DEBUT=0.,
+        INTERVALLE=_F(JUSQU_A=total*scale, NOMBRE=nsteps))
+    instants = DEFI_LIST_INST(METHODE="MANUEL",
+        DEFI_LIST=_F(LIST_INST=base), ECHEC=failure)
+else:
+    raise ValueError("step_mode must be AUTO or FIXED")
+
+# Inertia counting requires a real symmetric Newton tangent and
+# the symmetric indefinite MUMPS factorization with retained multipliers.
+pivots = bool(r["pivot_diagnostics"])
+newton = _F(MATRICE="TANGENTE", REAC_ITER=1,
+    MATR_RIGI_SYME="OUI" if pivots else "NON")
+solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN" if pivots else "NONSYM")
+extra = {}
+if pivots:
+    solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN",
+        ELIM_LAGR="NON", NPREC=8)
+    extra.update(INFO=2, INFO_DBG="FACTOR")
+
+result = STAT_NON_LINE(
+    MODELE=model, CHAM_MATER=material, CARA_ELEM=section,
+    EXCIT=excitation,
+    COMPORTEMENT=_F(GROUP_MA="SHELL", RELATION=relation,
+        DEFORMATION="GROT_GDEP"),
+    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="PILOT_NODES",
+        NOM_CMP=("DX", "DY", "DZ"), COEF_MULT=scale,
+        EVOL_PARA="SANS", SELECTION="ANGL_INCR_DEPL"),
+    INCREMENT=_F(LIST_INST=instants),
+    ARCHIVAGE=_F(PAS_ARCH=1),
+    NEWTON=newton, SOLVEUR=solver,
+    CONVERGENCE=_F(
+        RESI_GLOB_RELA=float(r["relative_residual_tolerance"]),
+        ITER_GLOB_MAXI=int(r["max_newton_iterations"])),
+    **extra,
+)
+
+# Read the load factor and a physical axial displacement at REF_B.
+# All MPI ranks participate in Aster; only rank zero writes the CSV.
+access = result.getAccessParameters(False)
+eta_function = RECU_FONCTION(RESULTAT=result,
+    NOM_PARA_RESU="ETA_PILOTAGE", TOUT_ORDRE="OUI")
+instants_eta, eta_values = eta_function.Valeurs()
+eta_by_inst = {
+    round(float(t), 12): float(eta)
+    for t, eta in zip(instants_eta, eta_values)
+}
+table_b = POST_RELEVE_T(ACTION=_F(
+    INTITULE="REF_B_AXIAL", OPERATION="EXTRACTION", RESULTAT=result,
+    NOM_CHAM="DEPL", NOM_CMP=("DX",),
+    GROUP_NO="REF_B", TOUT_ORDRE="OUI"))
+ux_by_inst = {
+    round(float(row["INST"]), 12): float(row["DX"])
+    for row in table_b.EXTR_TABLE() if row.get("INST") is not None
+}
+if MPI.COMM_WORLD.Get_rank() == 0:
+    rows = []
+    previous_arc = 0.
+    for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
+        instant = float(instant)
+        key = round(instant, 12)
+        eta = eta_by_inst.get(key, 0. if abs(instant) < 1.e-12 else None)
+        if eta is None or key not in ux_by_inst:
+            raise RuntimeError("Missing load factor or REF_B displacement")
+        arc = instant / scale
+        ux = ux_by_inst[key]
+        shortening = -ux
+        rows.append((
+            int(order), instant, arc-previous_arc, arc, eta, eta*P_ref,
+            ux, shortening, shortening/float(p["length_m"]),
+        ))
+        previous_arc = arc
+    with (root / "Column_Riks_trajectory.csv").open(
+            "w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow((
+            "step_order", "pseudo_time", "arc_increment_m",
+            "arc_length_m", "LPF", "P_MN", "ux_ref_b_m",
+            "shortening_m", "shortening_over_L",
+        ))
+        writer.writerows(rows)
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+    RESU=_F(RESULTAT=result, NOM_CHAM="DEPL"))
+FIN()
