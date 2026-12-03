@@ -18,7 +18,7 @@
       "tangent_modulus_MN_m2": 2000
     },
     "smooth": {
-      "initial_yield_stress_MN_m2": 200,
+      "proportional_limit_MN_m2": 200,
       "proof_stress_MN_m2": 235,
       "proof_plastic_strain": 0.002,
       "exponent": 3
