@@ -213,6 +213,12 @@ This nodal group is used solely to select pilot DOFs and does
 **not** impose an additional support. Its norm depends on the number
 of selected nodes and must be considered when refining the mesh.
 
+The same independent mesh regression check used in Verification C03
+is provided here as `check_mesh.py`. Run `python3 check_mesh.py` to
+validate every configured target size, both with and without end plates.
+It parses the actual generated `shell.mail` and checks group membership,
+center-node exclusions, and the eligibility of the three monitored nodes.
+
 The `riks` JSON block supplies AUTO/FIXED stepping, initial, minimum
 and maximum nominal steps, total arc parameter, Newton convergence,
 failed-step subdivision and `pivot_diagnostics`.
