@@ -82,14 +82,17 @@ for side in ("A","B"):
             relation(((name,"DX",1.),(ref,"DX",-1.),
                       (ref,"DRY",-z),(ref,"DRZ",y)))
 
-# Traslaciones de referencia: tres restricciones en A y dos en B.
-# DRX=0 solo en A elimina el movimiento rigido torsional global,
-# sin impedir el alabeo longitudinal de los nodos de los extremos.
+# En REF_A se fija el giro generalizado DRX para eliminar la rotacion
+# rigida de toda la columna; DY y DZ se restringen en REF_A y REF_B.
+# Un solo nodo fisico del alma (ANCHOR_A, distinto de REF_A) tiene DX=0
+# para eliminar la traslacion axial rigida sin imponer DX=0 al nodo central
+# ni un desplazamiento axial medio a toda la seccion.
 supports=AFFE_CHAR_MECA(MODELE=model,
     LIAISON_DDL=tuple(equations),
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
+        _F(GROUP_NO="REF_A",DY=0.,DZ=0.,DRX=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
+        _F(GROUP_NO="ANCHOR_A",DX=0.),
     ))
 # ----------------------------------------------------------------------
 # 04 | CARGAS LINEALES DE COMPRESION SOBRE LOS BORDES SEG3
