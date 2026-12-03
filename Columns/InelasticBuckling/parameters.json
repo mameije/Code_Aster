@@ -7,11 +7,8 @@
     "width_m": 0.2,
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
-    "web_thickness_m": 0.009
-  },
-  "boundary_conditions": {
-    "restrain_warping_at_a": false,
-    "restrain_warping_at_b": false
+    "web_thickness_m": 0.009,
+    "end_plate_thickness_ratio_to_web": 0.5
   },
   "material": {
     "E_MN_m2": 200000,
