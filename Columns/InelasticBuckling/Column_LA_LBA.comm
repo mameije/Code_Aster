@@ -117,7 +117,12 @@ load=AFFE_CHAR_MECA(MODELE=model,FORCE_ARETE=(
 # Elastic prebuckling state supplies stresses to the geometric stiffness.
 la=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
     EXCIT=(_F(CHARGE=supports),_F(CHARGE=load)))
-IMPR_RESU(FORMAT="MED",UNITE=80,RESU=_F(RESULTAT=la,NOM_CHAM="DEPL"))
+# Exportar desplazamientos y tensiones LA para comprobar la precompresion.
+# CARA_ELEM conserva la localizacion de subpuntos a traves del espesor.
+IMPR_RESU(FORMAT="MED",UNITE=80,RESU=(
+    _F(RESULTAT=la,NOM_CHAM="DEPL"),
+    _F(RESULTAT=la,NOM_CHAM="SIEF_ELGA",CARA_ELEM=section),
+))
 pre_stress=CREA_CHAMP(TYPE_CHAM="ELGA_SIEF_R",OPERATION="EXTR",
     RESULTAT=la,NOM_CHAM="SIEF_ELGA",NUME_ORDRE=1)
 ke0=CALC_MATR_ELEM(OPTION="RIGI_MECA",MODELE=model,
