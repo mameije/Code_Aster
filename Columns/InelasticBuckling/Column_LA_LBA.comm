@@ -28,8 +28,8 @@ mesh=LIRE_MAILLAGE(FORMAT="ASTER",UNITE=20)
 model=AFFE_MODELE(MAILLAGE=mesh,
     AFFE=_F(TOUT="OUI",PHENOMENE="MECANIQUE",MODELISATION="COQUE_3D"))
 end_plate_thickness=float(p["end_plate_thickness_m"])
-if not (0. < end_plate_thickness < tw):
-    raise ValueError("End-plate thickness must be between 0 and the web thickness")
+if end_plate_thickness<=0.:
+    raise ValueError("End-plate thickness must be positive")
 section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
     _F(GROUP_MA=("FLANGE_TOP","FLANGE_BOTTOM"),EPAIS=tf,VECTEUR=(1.,0.,0.)),
     _F(GROUP_MA="WEB",EPAIS=tw,VECTEUR=(1.,0.,0.)),
