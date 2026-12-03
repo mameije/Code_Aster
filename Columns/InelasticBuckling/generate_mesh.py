@@ -61,6 +61,13 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     if ref_a not in end_a or ref_b not in end_b:
         raise RuntimeError("No active centroidal web reference nodes at the ends")
 
+    # Nodo fisico del alma para fijar SOLO el desplazamiento axial.
+    # Distinto de REF_A: se utiliza el primer nodo intermedio QUAD9
+    # por encima del centro de la seccion en el extremo A.
+    anchor_a=node(0.0,0.0,zf/nz)
+    if anchor_a==ref_a or anchor_a not in end_a:
+        raise RuntimeError("ANCHOR_A debe pertenecer al extremo A y ser distinto de REF_A")
+
     # Bordes extremos SEG3: un segmento por arista de QUAD9.
     # Los nodos de extremo son los mismos de las superficies COQUE_3D.
     segments={}
@@ -100,7 +107,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     groups_no={
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
-        "REF_A":[ref_a],"REF_B":[ref_b]}
+        "REF_A":[ref_a],"REF_B":[ref_b],
+        "ANCHOR_A":[anchor_a]}
     def group_write(stream,keyword,name,ids):
         stream.write(f"{keyword} NOM={name}\n")
         for i in range(0,len(ids),8):
@@ -131,6 +139,7 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "axial_elements":nx,"flange_width_elements":ny,
         "web_height_elements":nz,"end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
+        "anchor_a":anchor_a,"anchor_a_xyz":[0.0,0.0,zf/nz],
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "end_sections":end_sections,
         "note":"SEG3 edge loads; in-plane end constraints; free axial warping by default"}
