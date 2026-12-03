@@ -22,6 +22,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         raise ValueError("Invalid plate thicknesses")
     if any(type(n) is not int or n < 2 for n in (nx,ny,nz)):
         raise ValueError("All QUAD9 element counts must be integers >= 2")
+    if nx%2:
+        raise ValueError("axial_elements debe ser par para tener una seccion en x=L/2")
     zf = (h-tf)/2
 
     # Shared coordinate lookup makes the web-to-flange connection conforming.
