@@ -31,6 +31,11 @@ def read_parameters()->dict:
     ext=g.get("end_extension_fraction")
     if ext is None or not math.isfinite(float(ext)) or not 0.<=float(ext)<0.5:
         raise ValueError("geometry.end_extension_fraction debe estar entre 0 y 0.5")
+    ratio=g.get("end_plate_thickness_ratio_to_web")
+    if ratio is None or not math.isfinite(float(ratio)) or float(ratio)<0.:
+        raise ValueError("geometry.end_plate_thickness_ratio_to_web debe ser no negativo y finito")
+    if float(ext)>0. and float(ratio)>0.:
+        raise ValueError("No combinar prolongaciones y chapas de cierre en este ensayo")
     bc=p.get("boundary_conditions",{})
     for key in ("restrain_warping_at_a","restrain_warping_at_b"):
         if type(bc.get(key)) is not bool:
@@ -84,14 +89,18 @@ def prepare(p:dict,index:int,stage:str)->Path:
     folder.mkdir(parents=True)
     r=reference(p)
     g=p["geometry"]
-    # Solo LA/LBA incorpora tramos auxiliares. El ensayo J conserva
-    # su geometria original y sus diafragmas de reparto del par.
+    # Las chapas de cierre son exclusivas del LA/LBA; el ensayo de
+    # torsion mantiene sus diafragmas originales sin chapas adicionales.
     extension_fraction=(float(g["end_extension_fraction"]) if stage=="lba" else 0.)
+    plate_thickness=(float(g["web_thickness_m"])*
+                     float(g["end_plate_thickness_ratio_to_web"])
+                     if stage=="lba" else 0.)
     stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
         "axial_elements":p["mesh"]["axial_elements"][index-1],
         "flange_width_elements":p["mesh"]["flange_width_elements"],
         "web_height_elements":p["mesh"]["web_height_elements"]},
-        end_extension_fraction=extension_fraction)
+        end_extension_fraction=extension_fraction,
+        end_plate_thickness_m=plate_thickness)
     case={
         **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
         "flange_thickness_m":g["flange_thickness_m"],
@@ -101,6 +110,7 @@ def prepare(p:dict,index:int,stage:str)->Path:
         "boundary_conditions":p["boundary_conditions"],
         "end_extension_fraction_each_end":extension_fraction,
         "extension_length_m":stats["extension_length_m"],
+        "end_plate_thickness_m":plate_thickness,
         "sections":stats["sections"]}
     if stage=="torsion":
         b,h,tf,tw=(float(g[k]) for k in
