@@ -161,10 +161,20 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
     }
     groups_ma["SHELL"] = list(elements)
     groups_ma.update(edge_groups)
+    # Midspan center of the longitudinal web: monitored for weak-axis
+    # global flexure. This is an existing QUAD9 node for any nx/nz.
+    mid_web = node(length_m / 2., 0., 0.)
+    active_nodes = {
+        nodal_name for _, connectivity in elements.values()
+        for nodal_name in connectivity
+    }
+    if mid_web not in active_nodes:
+        raise RuntimeError("Midspan web center is not a connected QUAD9 node")
     groups_no = {
         "REF_A": [ref_a],
         "REF_B": [ref_b],
-        # This group selects arc-length pilot DOFs; it is not a support.
+        "MID_WEB": [mid_web],
+        # Arc-length pilot DOFs only; no additional supports.
         "PILOT_NODES": [name for name, _, _, _ in coords],
     }
 
@@ -214,6 +224,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "end_b_nodes": len(end_b),
         "ref_a": ref_a,
         "ref_b": ref_b,
+        "mid_web": mid_web,
+        "mid_web_coordinates_m": [length_m / 2., 0., 0.],
         "sections": sections,
         "topology": "Conforming QUAD9 longitudinal plates and optional end plates",
         "note": "Three longitudinal I-section surfaces; optional conforming transverse end plates.",
