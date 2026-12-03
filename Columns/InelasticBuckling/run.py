@@ -28,6 +28,9 @@ def read_parameters()->dict:
             raise ValueError("Invalid geometry parameter: "+key)
     if g["end_conditions"]!="nodal supports at ends without diaphragms":
         raise ValueError("Unexpected support idealization")
+    ext=g.get("end_extension_fraction")
+    if ext is None or not math.isfinite(float(ext)) or not 0.<=float(ext)<0.5:
+        raise ValueError("geometry.end_extension_fraction debe estar entre 0 y 0.5")
     bc=p.get("boundary_conditions",{})
     for key in ("restrain_warping_at_a","restrain_warping_at_b"):
         if type(bc.get(key)) is not bool:
@@ -81,10 +84,14 @@ def prepare(p:dict,index:int,stage:str)->Path:
     folder.mkdir(parents=True)
     r=reference(p)
     g=p["geometry"]
+    # Solo LA/LBA incorpora tramos auxiliares. El ensayo J conserva
+    # su geometria original y sus diafragmas de reparto del par.
+    extension_fraction=(float(g["end_extension_fraction"]) if stage=="lba" else 0.)
     stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
         "axial_elements":p["mesh"]["axial_elements"][index-1],
         "flange_width_elements":p["mesh"]["flange_width_elements"],
-        "web_height_elements":p["mesh"]["web_height_elements"]})
+        "web_height_elements":p["mesh"]["web_height_elements"]},
+        end_extension_fraction=extension_fraction)
     case={
         **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
         "flange_thickness_m":g["flange_thickness_m"],
@@ -92,6 +99,8 @@ def prepare(p:dict,index:int,stage:str)->Path:
         "reference_force_MN":p["reference_force_MN"],
         "lba_num_modes":p["lba_num_modes"],
         "boundary_conditions":p["boundary_conditions"],
+        "end_extension_fraction_each_end":extension_fraction,
+        "extension_length_m":stats["extension_length_m"],
         "sections":stats["sections"]}
     if stage=="torsion":
         b,h,tf,tw=(float(g[k]) for k in
