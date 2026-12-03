@@ -10,7 +10,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- Las secciones extremas son rígidas solamente **en su plano YZ**, mediante `LIAISON_DDL`. No se utiliza `LIAISON_SOLIDE`. En `REF_A` se fija `DX=DY=DZ=DRX=0`; en `REF_B` se fija `DY=DZ=0`.
+- Las secciones extremas son rígidas solamente **en su plano YZ**, mediante `LIAISON_DDL`. No se utiliza `LIAISON_SOLIDE`. En `REF_A` y `REF_B` se fija únicamente `DY=DZ=0`; en un nodo físico separado `ANCHOR_A` se impone `DX=DRX=0`.
 - El **alabeo axial es libre por defecto** en ambos extremos. La carga axial se aplica en las seis líneas de borde `SEG3` mediante `FORCE_ARETE`, distribuida proporcionalmente a los espesores; no se impone ninguna ecuación de `DX` medio.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
@@ -25,7 +25,7 @@ u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
 \end{array}
 $$
 
-Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `REF_A` para eliminar la traslación rígida longitudinal.
+Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `ANCHOR_A`, un nodo del alma diferente de `REF_A`, para eliminar la traslación rígida longitudinal.
 
 ### Carga axial distribuida
 
@@ -56,9 +56,9 @@ Para controlar ambos extremos independientemente:
 }
 ~~~
 
-Las restricciones sobre los nodos de referencia son: `REF_A: DX=DY=DZ=DRX=0` y `REF_B: DY=DZ=0`. Solo se fija `DRX` en A para eliminar el giro torsional de cuerpo rigido global; `DRX` permanece libre en B y el alabeo axial de los nodos no se restringe por este motivo.
+Las restricciones sobre los nodos de referencia son: `REF_A: DY=DZ=0` y `REF_B: DY=DZ=0`. **Ambos `DRX_R` están libres** y son grados de libertad de las ecuaciones de rigidez en el plano `YZ`. En `ANCHOR_A`, un único nodo físico existente del alma próximo al centro de A y distinto de `REF_A`, se fija `DX=DRX=0` para eliminar los movimientos rígidos longitudinal y torsional. Este `DRX` es la rotación de ese punto de la cáscara; no es el giro generalizado `DRX_R` que gobierna el conjunto de la sección.
 
-**Nota de estabilidad:** `DX=DRX=0` en `REF_A` elimina los movimientos rígidos axial y torsional, pero no impone alabeo nulo. Debemos validar la independencia de las ecuaciones `LIAISON_DDL`, el campo de tensiones LA y las formas modales LBA. Estas ecuaciones de vínculo son lineales; antes de GNA/GNIA/GMNIA habrá que revisar su formulación para giros finitos.
+**Nota de estabilidad:** `DX=DRX=0` en `ANCHOR_A` elimina los movimientos rígidos axial y torsional sin anular algebraicamente `DRX_R` en las ecuaciones de rigidez del plano `YZ`. La restricción puntual `DRX` puede introducir rigidez local y debe evaluarse en el campo modal: no se presupone que sea una condición torsional pura. Debemos validar las ecuaciones `LIAISON_DDL`, el campo de tensiones LA y los modos LBA. Estas ecuaciones son lineales y necesitan una revisión específica para giros finitos en GNA/GNIA/GMNIA.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
