@@ -37,9 +37,9 @@ material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(GROUP_MA="SHELL",MATER=steel))
 # Para cada nodo (y,z) respecto del centro de la seccion:
 #   DY_i = DY_R - z*DRX_R
 #   DZ_i = DZ_R + y*DRX_R
-# DX_i NO se uniformiza: el alabeo axial queda libre por defecto.
-# La ecuacion de DX medio permite distribuir la fuerza axial aplicada
-# en REF_B sin imponer la igualdad de DX en toda la seccion.
+# DX_i NO se vincula al nodo de referencia por defecto.
+# La compresion se transmite mediante cargas lineales FORCE_ARETE
+# sobre los SEG3 de alas y alma en ambos extremos.
 # ----------------------------------------------------------------------
 bc=p["boundary_conditions"]
 ends=p["end_sections"]
@@ -80,15 +80,6 @@ for side in ("A","B"):
             y,z=float(item["y_m"]),float(item["z_m"])
             relation(((name,"DX",1.),(ref,"DX",-1.),
                       (ref,"DRY",-z),(ref,"DRZ",y)))
-    else:
-        # Unico acoplamiento axial medio (no se suprime el alabeo):
-        # DX_R = sum_i (A_i/A) DX_i.
-        wref=sum(float(item["weight"]) for item in nodes
-                 if item["name"]==ref)
-        terms=[(ref,"DX",1.-wref)]
-        terms.extend((item["name"],"DX",-float(item["weight"]))
-                     for item in nodes if item["name"]!=ref)
-        relation(terms)
 
 # Traslaciones de referencia: tres restricciones en A y dos en B.
 # DRX=0 solo en A elimina el movimiento rigido torsional global,
@@ -99,8 +90,22 @@ supports=AFFE_CHAR_MECA(MODELE=model,
         _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
     ))
-load=AFFE_CHAR_MECA(MODELE=model,
-    FORCE_NODALE=_F(GROUP_NO="REF_B",FX=-P_ref))
+# ----------------------------------------------------------------------
+# 04 | CARGAS LINEALES DE COMPRESION SOBRE LOS BORDES SEG3
+# La carga de cada placa es proporcional a su espesor: q=P*t/A [MN/m].
+# En A la resultante es +P; en B es -P. No hay carga en REF_A/REF_B.
+# ----------------------------------------------------------------------
+A=float(p["shell_area_m2"])
+if A<=0.:
+    raise ValueError("El area de la seccion debe ser positiva")
+q_ala=P_ref*tf/A
+q_alma=P_ref*tw/A
+load=AFFE_CHAR_MECA(MODELE=model,FORCE_ARETE=(
+    _F(GROUP_MA=("ALA_SUP_A","ALA_INF_A"),FX=+q_ala),
+    _F(GROUP_MA="ALMA_A",FX=+q_alma),
+    _F(GROUP_MA=("ALA_SUP_B","ALA_INF_B"),FX=-q_ala),
+    _F(GROUP_MA="ALMA_B",FX=-q_alma),
+))
 
 # Elastic prebuckling state supplies stresses to the geometric stiffness.
 la=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
