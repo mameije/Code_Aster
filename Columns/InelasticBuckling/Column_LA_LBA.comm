@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """Column LA/LBA, HEB 200 represented by three connected COQUE_3D plates.
 
-Follows the elastic LA/LBA formulation used in Viento and Verification C03.
-Tres superficies longitudinales conectadas. Nodo central A fijo en
-traslacion; alas DZ=0 y alma DY=0 en A y B. REF_B: DY=DZ=0.
-La seccion central queda libre de restricciones.
-Unidades: MN-m-s.
+The elastic LA/LBA formulation follows Viento and Verification C03.
+The three longitudinal shell plates connect to two transverse end plates.
+Only REF_A (DX, DY, DZ, DRX) and REF_B (DY, DZ) are restrained.
+Units: MN-m-s.
 """
 from code_aster.Commands import *
 from pathlib import Path
@@ -25,60 +24,60 @@ DEBUT()
 DEFI_FICHIER(ACTION="ASSOCIER",UNITE=20,
     FICHIER=str(root/"shell.mail"),TYPE="ASCII",ACCES="OLD")
 mesh=LIRE_MAILLAGE(FORMAT="ASTER",UNITE=20)
-# Incluir los SEG3 de borde en el modelo (MEBOCQ3 para FORCE_ARETE).
+# Include boundary SEG3 elements (MEBOCQ3) for FORCE_ARETE.
 model=AFFE_MODELE(MAILLAGE=mesh,
     AFFE=_F(TOUT="OUI",PHENOMENE="MECANIQUE",MODELISATION="COQUE_3D"))
+end_plate_thickness=float(p["end_plate_thickness_m"])
+if end_plate_thickness<=0.:
+    raise ValueError("End-plate thickness must be positive")
 section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
     _F(GROUP_MA=("FLANGE_TOP","FLANGE_BOTTOM"),EPAIS=tf,VECTEUR=(1.,0.,0.)),
     _F(GROUP_MA="WEB",EPAIS=tw,VECTEUR=(1.,0.,0.)),
+    # The transverse plate lies in the YZ plane; its local reference
+    # direction must be tangent to that plane.
+    _F(GROUP_MA=("END_PLATE_A","END_PLATE_B"),EPAIS=end_plate_thickness,
+       VECTEUR=(0.,1.,0.)),
 ))
 steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
 material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 
 # ----------------------------------------------------------------------
-# 03 | RESTRICCIONES NODALES EN A Y B
-# REF_A (x=0, y=z=0): DX=DY=DZ=0.
+# 03 | NODAL SUPPORTS
+# REF_A (x=0, y=z=0): DX=DY=DZ=DRX=0.
 # REF_B (x=L, y=z=0): DY=DZ=0.
-# FLANGES_A y FLANGES_B: DZ=0 en cada borde de ambas alas.
-# WEB_A y WEB_B: DY=0 en cada borde del alma, excepto los
-# nudos centrales REF_A/REF_B (ya tienen DY=0 por separado).
-# La seccion x=L/2 no recibe ninguna condicion de borde.
-# No hay acoplamientos cinematicos multipunto.
+# No other nodal or multipoint constraints are applied in LA/LBA.
+# Transverse end plates are elastic shell surfaces, not rigid links.
 # ----------------------------------------------------------------------
 supports=AFFE_CHAR_MECA(MODELE=model,
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.),
-        _F(GROUP_NO="FLANGES_A",DZ=0.),
-        _F(GROUP_NO="WEB_A",DY=0.),
+        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
-        _F(GROUP_NO="FLANGES_B",DZ=0.),
-        _F(GROUP_NO="WEB_B",DY=0.),
     ))
 # ----------------------------------------------------------------------
-# 04 | CARGAS AXIALES EN LOS BORDES DE LAS PLACAS EN A/B
-# Los SEG3 de carga siguen en x=0 y x=L, sobre los bordes
-# de las dos alas y el alma, sin alterar su distribucion.
-# La carga por placa es q=P*t/A [MN/m].
-# En A la resultante es +P; en B es -P. No hay carga en REF_A/REF_B.
+# 04 | AXIAL COMPRESSION APPLIED TO THE LONGITUDINAL-PLATE EDGES
+# SEG3 edge elements remain at x=0 and x=L. The transverse end
+# plates receive no directly applied forces.
+# Edge force density: q=P*t/A [MN/m].
+# The total loads are +P at A and -P at B (self-equilibrated).
 # ----------------------------------------------------------------------
 A=float(p["shell_area_m2"])
 if A<=0.:
-    raise ValueError("El area de la seccion debe ser positiva")
-q_ala=P_ref*tf/A
-q_alma=P_ref*tw/A
+    raise ValueError("The shell section area must be positive")
+q_flange=P_ref*tf/A
+q_web=P_ref*tw/A
 load=AFFE_CHAR_MECA(MODELE=model,FORCE_ARETE=(
-    _F(GROUP_MA=("ALA_SUP_A","ALA_INF_A"),FX=+q_ala),
-    _F(GROUP_MA="ALMA_A",FX=+q_alma),
-    _F(GROUP_MA=("ALA_SUP_B","ALA_INF_B"),FX=-q_ala),
-    _F(GROUP_MA="ALMA_B",FX=-q_alma),
+    _F(GROUP_MA=("TOP_FLANGE_A","BOTTOM_FLANGE_A"),FX=+q_flange),
+    _F(GROUP_MA="WEB_EDGE_A",FX=+q_web),
+    _F(GROUP_MA=("TOP_FLANGE_B","BOTTOM_FLANGE_B"),FX=-q_flange),
+    _F(GROUP_MA="WEB_EDGE_B",FX=-q_web),
 ))
 
 # Elastic prebuckling state supplies stresses to the geometric stiffness.
 la=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
     EXCIT=(_F(CHARGE=supports),_F(CHARGE=load)))
-# Exportar tensiones LA con el procedimiento COQUE_3D/QUAD9 de Viento.
-# SIEF_ELGA no se imprime directamente en MED: SP_SHELL/QU9 no es soportado.
-# SIGM_ELNO es extrapolado y solo se utiliza para visualizacion.
+# Export LA shell stresses using the COQUE_3D/QUAD9 extraction workflow.
+# SIEF_ELGA subpoints cannot be exported directly to MED (SP_SHELL/QU9).
+# SIGM_ELNO is nodally extrapolated and is used for visualization only.
 la=CALC_CHAMP(reuse=la,RESULTAT=la,CONTRAINTE=('SIGM_ELNO',))
 IMPR_RESU(FORMAT='MED',PROC0='OUI',UNITE=80,
     RESU=_F(RESULTAT=la,NOM_CHAM='DEPL'))
