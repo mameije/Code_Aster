@@ -3,7 +3,7 @@
 
 Examples:
   python3 run.py --stage lba --mesh-index 3
-  python3 run.py --stage riks --mesh-index 3
+  python3 run.py --stage riks --mesh-index 3                 # ELASTIC / BILINEAR / SMOOTH
   python3 run.py --stage torsion --mesh-index 3
   python3 run.py --stage imperfection --mesh-index 3 --prepare-only
 
@@ -121,17 +121,49 @@ def check_imperfection_parameters(p: dict) -> None:
 
 
 def check_material_parameters(r: dict, material: dict) -> None:
-    """Validate only the selected nonlinear constitutive law."""
+    """Validate the selected law without restricting LA/LBA or torsion."""
     model = r.get("material_model")
-    if model not in ("ELASTIC", "ELASTOPLASTIC"):
-        raise ValueError("riks.material_model must be ELASTIC or ELASTOPLASTIC")
-    if model == "ELASTOPLASTIC":
-        sy, hardening = material["yield_stress_MN_m2"], material["hardening_tangent_MN_m2"]
-        e = float(material["E_MN_m2"])
+    if model not in ("ELASTIC", "BILINEAR", "SMOOTH"):
+        raise ValueError("riks.material_model must be ELASTIC, BILINEAR or SMOOTH")
+    e = float(material["E_MN_m2"])
+    if model == "BILINEAR":
+        values = material["bilinear"]
+        sy = values["yield_stress_MN_m2"]
+        tangent = values["tangent_modulus_MN_m2"]
         if type(sy) not in (int, float) or not 0. < sy < math.inf:
-            raise ValueError("Yield stress must be finite and positive")
-        if type(hardening) not in (int, float) or not 0. <= hardening < e:
-            raise ValueError("Hardening tangent must be finite and within [0,E)")
+            raise ValueError("bilinear.yield_stress_MN_m2 must be positive")
+        if type(tangent) not in (int, float) or not 0. <= tangent < e:
+            raise ValueError("bilinear.tangent_modulus_MN_m2 must be in [0,E)")
+    elif model == "SMOOTH":
+        values = material["smooth"]
+        sy = values["initial_yield_stress_MN_m2"]
+        proof = values["proof_stress_MN_m2"]
+        offset = values["proof_plastic_strain"]
+        n = values["exponent"]
+        if any(type(v) not in (int, float) or not math.isfinite(v)
+               for v in (sy, proof, offset, n)):
+            raise ValueError("All smooth steel inputs must be finite numbers")
+        if not (0. < sy < proof and offset > 0. and 2. < n <= 12.):
+            raise ValueError(
+                "SMOOTH requires 0 < initial_yield < proof_stress, "
+                "positive proof plastic strain and 2 < exponent <= 12")
+        if not math.isfinite(smooth_power_coefficient(material)):
+            raise ValueError("Nonfinite ECRO_PUIS coefficient; revise smooth steel inputs")
+
+
+def smooth_power_coefficient(material: dict) -> float:
+    """Calibrate ECRO_PUIS A_PUIS to a specified proof plastic strain.
+
+    For sigma >= SY:
+      epsilon = sigma/E + a*SY/E*((sigma-SY)/SY)**n.
+    At proof_stress, epsilon_plastic equals proof_plastic_strain.
+    """
+    curve = material["smooth"]
+    sy = float(curve["initial_yield_stress_MN_m2"])
+    proof = float(curve["proof_stress_MN_m2"])
+    offset = float(curve["proof_plastic_strain"])
+    n = float(curve["exponent"])
+    return offset * float(material["E_MN_m2"]) / sy * (sy / (proof - sy))**n
 
 
 def check_riks_parameters(r: dict) -> None:
@@ -217,10 +249,21 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
                 mode_positive=p["imperfection"]["mode_positive"],
                 amplitude_over_L=float(p["imperfection"]["amplitude_over_L"]),
             )
-            if p["riks"]["material_model"] == "ELASTOPLASTIC":
+            if p["riks"]["material_model"] == "BILINEAR":
+                b = material["bilinear"]
                 case.update(
-                    yield_stress_MN_m2=float(material["yield_stress_MN_m2"]),
-                    hardening_tangent_MN_m2=float(material["hardening_tangent_MN_m2"]),
+                    yield_stress_MN_m2=float(b["yield_stress_MN_m2"]),
+                    tangent_modulus_MN_m2=float(b["tangent_modulus_MN_m2"]),
+                )
+            elif p["riks"]["material_model"] == "SMOOTH":
+                curve = material["smooth"]
+                case.update(
+                    smooth_yield_stress_MN_m2=float(
+                        curve["initial_yield_stress_MN_m2"]),
+                    smooth_proof_stress_MN_m2=float(curve["proof_stress_MN_m2"]),
+                    smooth_proof_plastic_strain=float(curve["proof_plastic_strain"]),
+                    smooth_power_exponent=float(curve["exponent"]),
+                    smooth_power_coefficient=smooth_power_coefficient(material),
                 )
     elif stage == "torsion":
         b, h, tf, tw = (float(g[key]) for key in (
