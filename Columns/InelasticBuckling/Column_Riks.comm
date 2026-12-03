@@ -52,7 +52,7 @@ section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
     _F(GROUP_MA=("END_PLATE_A", "END_PLATE_B"),
        EPAIS=t_end, VECTEUR=(0., 1., 0.)),
 ))
-# Both options use identical shell geometry, edge loading and supports.
+# All three material options use identical shell geometry, loads and supports.
 # Only the constitutive relation and its material parameters change.
 if material_model == "BILINEAR":
     sigma_y = float(p["yield_stress_MN_m2"])
