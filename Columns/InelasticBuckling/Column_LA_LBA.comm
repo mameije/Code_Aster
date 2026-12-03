@@ -49,8 +49,10 @@ supports=AFFE_CHAR_MECA(MODELE=model,
         _F(GROUP_NO="REF_M",DX=0.,DRX=0.),
     ))
 # ----------------------------------------------------------------------
-# 04 | CARGAS LINEALES DE COMPRESION SOBRE LOS BORDES SEG3
-# La carga de cada placa es proporcional a su espesor: q=P*t/A [MN/m].
+# 04 | CARGAS LINEALES SOBRE SEG3 EN LAS SECCIONES ORIGINALES
+# Los SEG3 siguen en x=0 (A) y x=L (B), ahora aristas internas de
+# la malla prolongada. Los nuevos extremos x=-0.05L y x=1.05L
+# no reciben cargas. La carga por placa es q=P*t/A [MN/m].
 # En A la resultante es +P; en B es -P. No hay carga en REF_A/REF_B.
 # ----------------------------------------------------------------------
 A=float(p["shell_area_m2"])
