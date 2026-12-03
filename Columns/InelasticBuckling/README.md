@@ -18,26 +18,26 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 
 El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**. En cada extremo se usa el nodo existente de la malla situado en `(y,z)=(0,0)` como referencia. Las relaciones lineales de compatibilidad son:
 
-$
+$$
 \begin{array}{rl}
 u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[6pt]
 u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
 \end{array}
-$
+$$
 
 Por defecto, las fibras de la seccion **no** tienen la condicion `u_{x,i}=u_{x,R}`: pueden alabear. Para transferir la fuerza axial aplicada en `REF_B` sin concentrarla en un nodo, se utiliza **solo una ecuacion** de promedio axial ponderado por area:
 
-$
+$$
 u_{x,R}=\sum_iw_i u_{x,i},\qquad\sum_iw_i=1.
-$
+$$
 
 Los pesos `w_i` se obtienen por integracion Simpson de las lineas de alas y alma con sus respectivos espesores. Esta condicion identifica el desplazamiento axial medio con el desplazamiento de referencia, **no** impone alabeo nulo.
 
 Si se activa la restriccion de alabeo, la ecuacion axial en ese extremo se sustituye por la condicion de seccion plana:
 
-$
+$$
 u_{x,i}=u_{x,R}+z_i\theta_{y,R}-y_i\theta_{z,R}.
-$
+$$
 
 Para controlar ambos extremos independientemente:
 
