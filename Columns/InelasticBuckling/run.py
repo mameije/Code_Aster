@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Small Verification-style LA/LBA launcher for the HEB 200 shell column.
+"""Ejemplo HEB 200 de Code_Aster: pandeo LBA y torsion elastica.
 
   python3 run.py --stage lba --mesh-index 1
-  python3 run.py --stage lba --mesh-index 1 --prepare-only
-  python3 run.py --stage lba      # all four meshes
+  python3 run.py --stage torsion --mesh-index 2
+  python3 run.py --stage torsion --mesh-index 2 --prepare-only
 """
 from __future__ import annotations
 import argparse
@@ -94,7 +94,8 @@ def prepare(p:dict,index:int,stage:str)->Path:
         "boundary_conditions":p["boundary_conditions"],
         "sections":stats["sections"]}
     if stage=="torsion":
-        b,h,tf,tw=(float(g[k]) for k in ("width_m","height_m","flange_thickness_m","web_thickness_m"))
+        b,h,tf,tw=(float(g[k]) for k in
+            ("width_m","height_m","flange_thickness_m","web_thickness_m"))
         G=float(p["material"]["E_MN_m2"])/(2.*(1.+float(p["material"]["nu"])))
         J=(2.*b*tf**3+(h-tf)*tw**3)/3.
         case.update(torque_MNm=float(p["torsion_test"]["torque_MNm"]),
@@ -133,7 +134,7 @@ def execute(folder:Path,solver:str,stage:str)->None:
         raise RuntimeError(f"Code_Aster returned {status}; inspect {logfile}")
     expected="Column_TORSION_J.csv" if stage=="torsion" else "Column_LBA_modes.csv"
     if not (folder/expected).is_file():
-        raise RuntimeError("Missing numerical LBA CSV; inspect "+str(logfile))
+        raise RuntimeError("Falta "+expected+"; revisar "+str(logfile))
     print("SOLVED:",folder,flush=True)
 
 
