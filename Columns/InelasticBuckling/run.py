@@ -33,14 +33,14 @@ def read_parameters()->dict:
         raise ValueError("Unexpected support idealization")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
         raise ValueError("Invalid elastic material")
-    counts=p.get("mesh_element_counts",[])
+    counts=p.get("mesh",{}).get("axial_elements",[])
     if not counts or any(type(n) is not int or n<2 for n in counts):
-        raise ValueError("mesh_element_counts must list integers >= 2")
-    for key in ("flange_width_elements","web_height_elements","lba_num_modes"):
-        if type(p[key]) is not int or p[key]<1:
-            raise ValueError(key+" must be a positive integer")
-    if p["flange_width_elements"]<2 or p["web_height_elements"]<2:
-        raise ValueError("At least two transverse elements per plate")
+        raise ValueError("mesh.axial_elements must list integers >= 2")
+    for key in ("flange_width_elements","web_height_elements"):
+        if type(p["mesh"].get(key)) is not int or p["mesh"][key]<2:
+            raise ValueError("mesh."+key+" must be an integer >= 2")
+    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"]<1:
+        raise ValueError("lba_num_modes must be a positive integer")
     if not 0<float(p["reference_force_MN"])<math.inf:
         raise ValueError("Invalid reference force")
     for key in ("ncpus","mpi_nbcpu","memory_limit_MB","time_limit_s"):
@@ -78,9 +78,9 @@ def prepare(p:dict,index:int)->Path:
     r=reference(p)
     g=p["geometry"]
     stats=generate_mesh(folder/"shell.mail",r["length_m"],g,{
-        "axial_elements":p["mesh_element_counts"][index-1],
-        "flange_width_elements":p["flange_width_elements"],
-        "web_height_elements":p["web_height_elements"]})
+        "axial_elements":p["mesh"]["axial_elements"][index-1],
+        "flange_width_elements":p["mesh"]["flange_width_elements"],
+        "web_height_elements":p["mesh"]["web_height_elements"]})
     case={
         **r,"E_MN_m2":p["material"]["E_MN_m2"],"nu":p["material"]["nu"],
         "flange_thickness_m":g["flange_thickness_m"],
@@ -130,7 +130,7 @@ def main()->None:
     parser.add_argument("--aster",default="run_aster")
     args=parser.parse_args()
     p=read_parameters()
-    counts=p["mesh_element_counts"]
+    counts=p["mesh"]["axial_elements"]
     if args.mesh_index is not None and not 1<=args.mesh_index<=len(counts):
         parser.error(f"--mesh-index must be between 1 and {len(counts)}")
     if not args.prepare_only and not (shutil.which(args.aster) or Path(args.aster).is_file()):
