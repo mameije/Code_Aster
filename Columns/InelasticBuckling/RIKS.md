@@ -55,16 +55,18 @@ plastic strain. Its equivalent plastic hardening modulus is
 
 ### Smooth power-law steel: analytical curve and derivative continuity
 
+In the adopted model, the limit of proportionality and the onset of plastic flow coincide: Code_Aster still calls this threshold `SY`, which is populated from `proportional_limit_MN_m2`. It is not a claim that both limits must coincide in actual steel.
+
 The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 (compression has the symmetric response under J2 plasticity):
 
 \[
 \varepsilon(\sigma)=
 \begin{cases}
-\sigma/E,&0\le\sigma\le\sigma_y,\\[3pt]
-\sigma/E+a(\sigma_y/E)
-\left((\sigma-\sigma_y)/\sigma_y\right)^n,
-&\sigma>\sigma_y.
+\sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
+\sigma/E+a(\sigma_p/E)
+\left((\sigma-\sigma_p)/\sigma_p\right)^n,
+&\sigma>\sigma_p.
 \end{cases}
 \]
 
@@ -73,12 +75,12 @@ Its uniaxial tangent on the plastic branch is
 \[
 E_t(\sigma)=
 \frac{E}{
-1+an\left((\sigma-\sigma_y)/\sigma_y\right)^{n-1}
+1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
 }.
 \]
 
 For \(n>1\), the tangent approaches \(E\) continuously when
-\(\sigma\to\sigma_y^+\). With \(n=3\), the ideal monotonic
+\(\sigma\to\sigma_p^+\). With \(n=3\), the ideal monotonic
 stress–strain curve is **C2** at the onset of yielding: both its first
 and second derivatives are continuous. Code_Aster's native
 `VMIS_ISOT_PUIS` algorithm regularizes the hardening function
@@ -92,7 +94,7 @@ The example uses the following **explicitly illustrative parameters**:
 
 ```json
 "smooth": {
-  "initial_yield_stress_MN_m2": 200,
+  "proportional_limit_MN_m2": 200,
   "proof_stress_MN_m2": 235,
   "proof_plastic_strain": 0.002,
   "exponent": 3
@@ -100,16 +102,16 @@ The example uses the following **explicitly illustrative parameters**:
 ```
 
 The `proof_stress` is defined by a 0.2% offset plastic strain;
-`initial_yield_stress` is the beginning of nonlinearity. They need
+`proportional_limit_MN_m2` is the end of linear proportionality. They need
 not be the same. The driver calculates `A_PUIS` analytically:
 
 \[
-a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_y}
-\left(\frac{\sigma_y}{\sigma_{\mathrm{proof}}-\sigma_y}\right)^n.
+a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
+\left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
 \]
 
 For the initial example, \(E=200000\) MN/m²,
-\(\sigma_y=200\) MN/m², \(\sigma_{\mathrm{proof}}=235\) MN/m²,
+\(\sigma_p=200\) MN/m², \(\sigma_{\mathrm{proof}}=235\) MN/m²,
 \(\varepsilon_{p,\mathrm{proof}}=0.002\) and \(n=3\), this yields
 \(a\approx373.17784\). The corresponding monotonic uniaxial
 tangent at the proof stress is approximately
