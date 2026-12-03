@@ -16,6 +16,8 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 
 The physical length uses the weak-axis radius of gyration of the **tabulated rolled profile**. Analytical Euler loads are instead computed using the **simplified three-plate shell section**, so the reference remains consistent with the finite element geometry.
 
+The `reference_section` block therefore is **not just for comparing results**: its tabulated `area_m2`, `Iy_m4` and `Iz_m4` determine the column length from the specified slenderness. The three-plate shell properties and their Euler loads are computed separately; changing `reference_section` changes the model length.
+
 ## Analytical checks
 
 Let b be the flange width, h the overall depth, tf the flange thickness, tw the web thickness, hw=h−tf the distance between flange midsurfaces, and zf=hw/2.
@@ -43,13 +45,15 @@ For the initial geometry, **A_s=0.007665 m²**, **Iy,s=5.619871875×10⁻⁵ m�
 All inputs are in **parameters.json**:
 
 ~~~json
-"mesh_element_counts": [10, 20, 40, 80],
-"flange_width_elements": 4,
-"web_height_elements": 4,
+"mesh": {
+  "axial_elements": [10, 20, 40, 80],
+  "flange_width_elements": 4,
+  "web_height_elements": 4
+},
 "lba_num_modes": 12
 ~~~
 
-M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase the numbers independently to study mesh convergence.
+All three mesh discretization settings are grouped in `mesh`. The `axial_elements` list controls the **longitudinal subdivisions** for M01–M04. M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase these numbers independently to study mesh convergence.
 
 The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
 
