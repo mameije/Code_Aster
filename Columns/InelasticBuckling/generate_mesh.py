@@ -10,7 +10,8 @@ from pathlib import Path
 
 
 def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
-                  end_extension_fraction: float=0.0) -> dict:
+                  end_extension_fraction: float=0.0,
+                  end_plate_thickness_m: float=0.0) -> dict:
     b = float(section["width_m"])
     h = float(section["height_m"])
     tf = float(section["flange_thickness_m"])
@@ -27,6 +28,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         raise ValueError("axial_elements debe ser par para tener una seccion en x=L/2")
     if not math.isfinite(end_extension_fraction) or not 0.<=end_extension_fraction<0.5:
         raise ValueError("end_extension_fraction debe estar entre 0 y 0.5")
+    if not math.isfinite(end_plate_thickness_m) or end_plate_thickness_m<0.:
+        raise ValueError("end_plate_thickness_m debe ser no negativo y finito")
 
     # Las secciones originales x=0 y x=L son nodales y siguen recibiendo
     # cargas y apoyos; los tramos auxiliares quedan fuera de esas secciones.
@@ -90,6 +93,37 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                     grid(a,c+1),grid(a+1,c+1)]
                 elements[f"Q{len(elements)+1}"]=(group,conn)
 
+    # Chapas transversales de cierre soldadas a alas y alma en A y B.
+    # Una superficie QUAD9 por cada extremo, en el plano YZ.
+    # La cuadricula es conforme: misma discretizacion en Y que las alas
+    # y en Z que el alma. Todos los nodos de interseccion son compartidos,
+    # sin ecuaciones de diafragma ni contactos adicionales.
+    # El espesor se asigna despues mediante AFFE_CARA_ELEM/COQUE.
+    end_plate_elements_each_end=ny*nz if end_plate_thickness_m>0. else 0
+    if end_plate_elements_each_end:
+        for side,x in (("A",0.0),("B",length_m)):
+            cap_group="END_PLATE_"+side
+            cap_nodes=set()
+
+            def cap_grid(i,j):
+                cap_n=node(x,
+                           -b/2+b*i/(2*ny),
+                           -zf+2*zf*j/(2*nz))
+                cap_nodes.add(cap_n)
+                return cap_n
+
+            for j in range(nz):
+                for i in range(ny):
+                    a,c=2*i,2*j
+                    conn=[
+                        cap_grid(a,c),cap_grid(a+2,c),
+                        cap_grid(a+2,c+2),cap_grid(a,c+2),
+                        cap_grid(a+1,c),cap_grid(a+2,c+1),
+                        cap_grid(a+1,c+2),cap_grid(a,c+1),
+                        cap_grid(a+1,c+1)]
+                    elements[f"Q{len(elements)+1}"]=(cap_group,conn)
+            (end_a if side=="A" else end_b).update(cap_nodes)
+
     ref_a=node(0,0,0)
     ref_b=node(length_m,0,0)
     ref_m=node(length_m/2,0,0)
@@ -136,8 +170,11 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
                      for name in sorted(node_set,key=lambda n:int(n[1:]))]
         }
 
+    surface_groups=["FLANGE_TOP","WEB","FLANGE_BOTTOM"]
+    if end_plate_elements_each_end:
+        surface_groups.extend(("END_PLATE_A","END_PLATE_B"))
     groups_ma={group:[eid for eid,(part,_) in elements.items() if part==group]
-               for group in ("FLANGE_TOP","WEB","FLANGE_BOTTOM")}
+               for group in surface_groups}
     groups_ma["SHELL"]=list(elements)
     groups_ma.update(edge_groups)
     groups_no={
@@ -176,6 +213,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "extension_elements_each_end":n_extension,
         "end_extension_fraction_each_end":end_extension_fraction,
         "extension_length_m":extension_length,
+        "end_plate_thickness_m":end_plate_thickness_m,
+        "end_plate_elements_each_end":end_plate_elements_each_end,
         "mesh_x_min_m":-extension_length,
         "mesh_x_max_m":length_m+extension_length,
         "load_support_sections_x_m":[0.,length_m],
@@ -185,4 +224,4 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"SEG3 cargas y apoyos en las secciones originales x=0 y x=L; extension axial opcional para LA/LBA. En torsion se mantienen los diafragmas."}
+        "note":"LA/LBA: chapas transversales QUAD9 de cierre en x=0 y L, unidas mediante nodos compartidos a alas y alma; sin prolongaciones. Ensayo de torsion sin chapas adicionales."}
