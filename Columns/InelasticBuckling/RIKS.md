@@ -36,7 +36,7 @@ for the entire I-section and the two deformable end plates:
 | --- | --- | --- | --- |
 | `ELASTIC` | `ELAS` | `ELAS(E,NU)` | Linear elastic |
 | `BILINEAR` | `VMIS_ISOT_LINE` | `ELAS`, `ECRO_LINE(SY,D_SIGM_EPSI)` | J2 plasticity, sudden tangent change at yield |
-| `SMOOTH` | `VMIS_ISOT_PUIS` | `ELAS`, `ECRO_PUIS(SY,A_PUIS,N_IN)` | J2 plasticity with power-law hardening and a smooth uniaxial tangent |
+| `SMOOTH` | `VMIS_ISOT_PUIS` | `ELAS`, `ECRO_PUIS(SY,A_PUIS,N_PUIS)` | J2 plasticity with power-law hardening and a smooth uniaxial tangent |
 
 The `BILINEAR` parameters are separately editable in
 `material.bilinear`. The illustrative defaults are:
@@ -49,9 +49,9 @@ The `BILINEAR` parameters are separately editable in
 ```
 
 `D_SIGM_EPSI` is the **post-yield uniaxial tangent modulus**
-\(E_T\), not the slope of the hardening function against accumulated
+$E_T$, not the slope of the hardening function against accumulated
 plastic strain. Its equivalent plastic hardening modulus is
-\(H=EE_T/(E-E_T)\).
+$H=EE_T/(E-E_T)$.
 
 ### Smooth power-law steel: analytical curve and derivative continuity
 
@@ -60,7 +60,7 @@ In the adopted model, the limit of proportionality and the onset of plastic flow
 The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 (compression has the symmetric response under J2 plasticity):
 
-\[
+$
 \varepsilon(\sigma)=
 \begin{cases}
 \sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
@@ -68,24 +68,24 @@ The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 \left((\sigma-\sigma_p)/\sigma_p\right)^n,
 &\sigma>\sigma_p.
 \end{cases}
-\]
+$
 
 Its uniaxial tangent on the plastic branch is
 
-\[
+$
 E_t(\sigma)=
 \frac{E}{
 1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
 }.
-\]
+$
 
-For \(n>1\), the tangent approaches \(E\) continuously when
-\(\sigma\to\sigma_p^+\). With \(n=3\), the ideal monotonic
+For $n>1$, the tangent approaches $E$ continuously when
+$\sigma\to\sigma_p^+$. With $n=3$, the ideal monotonic
 stress–strain curve is **C2** at the onset of yielding: both its first
 and second derivatives are continuous. Code_Aster's native
 `VMIS_ISOT_PUIS` algorithm regularizes the hardening function
 at extremely small accumulated plastic strain
-(approximately \(p<10^{-10}\)); this means the implemented tangent is
+(approximately $p<10^{-10}$); this means the implemented tangent is
 only **numerically nearly smooth** in that tiny region. This should
 be verified in an independent uniaxial test before claiming strict
 tangent continuity of the discretized constitutive algorithm.
@@ -105,17 +105,17 @@ The `proof_stress` is defined by a 0.2% offset plastic strain;
 `proportional_limit_MN_m2` is the end of linear proportionality. They need
 not be the same. The driver calculates `A_PUIS` analytically:
 
-\[
+$
 a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
-\]
+$
 
-For the initial example, \(E=200000\) MN/m²,
-\(\sigma_p=200\) MN/m², \(\sigma_{\mathrm{proof}}=235\) MN/m²,
-\(\varepsilon_{p,\mathrm{proof}}=0.002\) and \(n=3\), this yields
-\(a\approx373.17784\). The corresponding monotonic uniaxial
+For the initial example, $E=200000$ MN/m²,
+$\sigma_p=200$ MN/m², $\sigma_{\mathrm{proof}}=235$ MN/m²,
+$\varepsilon_{p,\mathrm{proof}}=0.002$ and $n=3$, this yields
+$a\approx373.17784$. The corresponding monotonic uniaxial
 tangent at the proof stress is approximately
-\(E_t\approx5668.0\) MN/m².
+$E_t\approx5668.0$ MN/m².
 
 These numerical choices define a **model steel curve**, not measured
 material properties or a prescribed Eurocode material law. They must
@@ -154,7 +154,7 @@ For LBA mode `k`, let the translational nodal displacements be
 `u_i^(k)=(ux_i,uy_i,uz_i)`. The modal amplitude is arbitrary. The
 imperfection stage therefore computes:
 
-\[
+$
 \begin{array}{rl}
 u_{\max}^{(k)}
  &=\max_i\sqrt{u_{x,i}^{(k)2}+u_{y,i}^{(k)2}+u_{z,i}^{(k)2}}\\[8pt]
@@ -162,27 +162,27 @@ c&=\dfrac{\alpha L}{u_{\max}^{(k)}}\\[8pt]
 \mathbf{x}_i^{\mathrm{imp}}
  &=\mathbf{x}_i+c\mathbf{u}_i^{(k)}
 \end{array}
-\]
+$
 
-with signed \(\alpha=\delta_0/L\). It then measures the actual
+with signed $\alpha=\delta_0/L$. It then measures the actual
 nodal coordinate changes and **requires**:
 
-\[
+$
 \max_i\|\mathbf{x}_i^{\mathrm{imp}}-\mathbf{x}_i\|
 =|\alpha|L
-\]
+$
 
 to within numerical tolerance. The norm uses *all shell nodes*, including
 the physical end plates, and all three translational components.
 Rotations are not applied directly to the geometric nodal coordinates.
-Changing the sign of \(\alpha\) reverses the eigenvector orientation.
+Changing the sign of $\alpha$ reverses the eigenvector orientation.
 
-For example, with \(L=2.53244823389878\) m,
+For example, with $L=2.53244823389878$ m,
 `amplitude_over_L=0.001` gives
-\(\delta_0=0.002532448234\) m (approximately 2.532 mm).
+$\delta_0=0.002532448234$ m (approximately 2.532 mm).
 
 `Column_Imperfection.comm` records the selected positive-mode index,
-MED order, signed \(\alpha\), requested and actual maximum amplitude,
+MED order, signed $\alpha$, requested and actual maximum amplitude,
 original modal maximum and signed scale factor in
 `Column_Imperfection.json`. The deformed mesh is also written to
 `Column_Imperfect.mail` and `Column_Imperfect.med`.
@@ -222,10 +222,10 @@ The separate `pivot_tracking.py` processor reads the finished
 successful factorization to an archived trajectory step. It determines
 the Lagrange multiplier DOF baseline directly from the solver log:
 
-\[
+$
 n_{-}^{\mathrm{physical}}=
 n_{-}^{\mathrm{MUMPS}}-n_{\mathrm{Lagrange}}.
-\]
+$
 
 This formula requires a **real symmetric tangent and independent
 double-Lagrange constraints**. Its parallel MUMPS global-pivot behavior
@@ -244,10 +244,10 @@ any physical nodes. The scalar arc-length parameter is logged as
 
 Two physical monitoring locations are separately extracted:
 
-| Node group | Position \((x,y,z)\) | Tracked displacement |
+| Node group | Position $(x,y,z)$ | Tracked displacement |
 | --- | --- | --- |
-| `REF_B` | \((L,0,0)\) | Axial displacement \(u_x\), shortening \(-u_x\) |
-| `MID_WEB` | \((L/2,0,0)\) | Weak-axis lateral displacement \(u_y\) |
+| `REF_B` | $(L,0,0)$ | Axial displacement $u_x$, shortening $-u_x$ |
+| `MID_WEB` | $(L/2,0,0)$ | Weak-axis lateral displacement $u_y$ |
 
 `MID_WEB` is a conforming existing QUAD9 web node and imposes
 **no additional boundary condition**. The displacement is measured
