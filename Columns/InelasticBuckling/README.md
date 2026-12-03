@@ -2,11 +2,11 @@
 
 ## Ensayo independiente de torsion elastica para medir J
 
-El ensayo de torsion conserva **sus propias condiciones de borde originales**:
-las secciones A, B y M se acoplan en su plano mediante `LIAISON_DDL`,
-con `DRX=0` en `REF_M` y anclaje axial `ANCHOR_M`.
-Es una prueba independiente, **no emplea los nuevos apoyos puntuales
-de LA/LBA**. No se aplica compresion.
+El ensayo de torsion conserva los diafragmas **en su plano** en las
+secciones A, B y M mediante `LIAISON_DDL`, pero comparte con LA/LBA
+el anclaje puntual `REF_M: DX=DRX=0` en `x=L/2`. No se aplica compresion.
+El ensayo de torsion sigue siendo una prueba independiente del LA/LBA
+sin diafragmas.
 
 Se aplican momentos concentrados **iguales y opuestos** alrededor del eje X
 en los nodos de referencia `REF_A` y `REF_B`. Dichos nodos son nodos
@@ -51,7 +51,7 @@ El resultado se guarda exclusivamente en `results/torsion/M02/`:
 `Column_TORSION.med` (desplazamientos para ParaView).
 LA/LBA permanece separado en `results/lba/Mxx/`.
 
-**Estado del ensayo de torsion:** la formulacion con diafragmas se conserva como ensayo independiente del LA/LBA sin diafragmas. Su `J_MEF` no debe atribuirse automaticamente a las condiciones de borde del nuevo LBA.
+**Estado del ensayo de torsion:** se mantienen los diafragmas de este ensayo, pero el apoyo axial pasa del nodo separado anterior a `REF_M`. Por esa modificacion puntual, el `J_MEF` debe calcularse nuevamente. No se debe atribuir la rigidez del ensayo torsional al LBA sin diafragmas.
 
 
 **Estado LA/LBA:** la version anterior con diafragmas se ejecuto y permitio inspeccionar la concentracion de tensiones asociada a las restricciones de Poisson. La nueva variante sin diafragmas requiere una ejecucion y comprobacion independientes.
@@ -64,7 +64,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- En **LA/LBA** no existen diafragmas en A, B ni M: se eliminan todas las ecuaciones `LIAISON_DDL` entre nodos de cada seccion. Solo se restringen `DY=DZ=0` en los nudos centrales `REF_A` y `REF_B`; en el centro se mantienen los anclajes puntuales `REF_M: DRX=0` y `ANCHOR_M: DX=0`.
+- En **LA/LBA** no existen diafragmas en A, B ni M: se eliminan todas las ecuaciones `LIAISON_DDL` entre nodos de cada seccion. Solo se restringen `DY=DZ=0` en `REF_A` y `REF_B`; en el centro, `REF_M: DX=DRX=0` en un unico nodo.
 - Se permiten la deformacion transversal por Poisson y el alabeo axial de las tres secciones. La compresion se aplica mediante `FORCE_ARETE` en las seis aristas `SEG3`, proporcionalmente al espesor; las cargas `+P` y `-P` son autoequilibradas.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
@@ -80,14 +80,13 @@ ningun otro nudo de los bordes:
 | --- | --- | --- |
 | `REF_A` | `(0,0,0)` | `DY=0, DZ=0` |
 | `REF_B` | `(L,0,0)` | `DY=0, DZ=0` |
-| `REF_M` | `(L/2,0,0)` | `DRX=0` |
-| `ANCHOR_M` | `(L/2,0,z_f/n_z)` | `DX=0` |
+| `REF_M` | `(L/2,0,0)` | `DX=0, DRX=0` |
 
 No hay `LIAISON_DDL` ni `LIAISON_SOLIDE` en el modelo LA/LBA.
 Las secciones extremas y la seccion media no son rigidizadas en su plano:
 pueden contraerse o expandirse transversalmente por efecto de Poisson y
-alabear longitudinalmente. El anclaje axial `DX=0` sigue estando en un
-**unico nudo** del alma en `x=L/2`, distinto de `REF_M`.
+alabear longitudinalmente. El anclaje axial `DX=0` se impone
+**solo en `REF_M`**, sin otro grupo de anclaje en el centro.
 
 La condicion puntual `DRX=0` en `REF_M` se conserva para eliminar el
 movimiento rigido de giro alrededor de X. Como ese nudo ya no esta
@@ -198,4 +197,4 @@ Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Colum
 
 The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
 
-**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA sin diafragmas y comprobar las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM` y `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. El ensayo torsional separado no se altera en esta PR.
+**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA sin diafragmas y comprobar las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM` y `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. Repetir ademas el ensayo de torsion para cuantificar la influencia del desplazamiento del anclaje `DX` hacia `REF_M`.
