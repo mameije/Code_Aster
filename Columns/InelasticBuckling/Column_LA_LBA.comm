@@ -2,9 +2,9 @@
 """Column LA/LBA, HEB 200 represented by three connected COQUE_3D plates.
 
 Follows the elastic LA/LBA formulation used in Viento and Verification C03.
-Apoyos puntuales en REF_A y REF_B y chapas elasticas de cierre
-en ambos extremos, sin vinculos cinematicos de diafragma.
-Anclaje axial y referencia torsional en REF_M, x=L/2.
+Tres superficies longitudinales conectadas. Nodo central A fijo en
+traslacion; bordes de las dos alas en A con DZ=0; nodo central B DY=DZ=0.
+La seccion central queda libre de restricciones.
 Unidades: MN-m-s.
 """
 from code_aster.Commands import *
@@ -28,44 +28,33 @@ mesh=LIRE_MAILLAGE(FORMAT="ASTER",UNITE=20)
 # Incluir los SEG3 de borde en el modelo (MEBOCQ3 para FORCE_ARETE).
 model=AFFE_MODELE(MAILLAGE=mesh,
     AFFE=_F(TOUT="OUI",PHENOMENE="MECANIQUE",MODELISATION="COQUE_3D"))
-# Las chapas extremas son superficies QUAD9 reales en el plano YZ.
-# Su direccion local de referencia debe ser tangente al plano (eje Y).
-# Con espesor nulo no se crean ni se asignan chapas.
-end_plate_thickness=float(p.get("end_plate_thickness_m",0.))
-if end_plate_thickness<0.:
-    raise ValueError("Espesor de las chapas de cierre invalido")
-shell_properties=[
+section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
     _F(GROUP_MA=("FLANGE_TOP","FLANGE_BOTTOM"),EPAIS=tf,VECTEUR=(1.,0.,0.)),
     _F(GROUP_MA="WEB",EPAIS=tw,VECTEUR=(1.,0.,0.)),
-]
-if end_plate_thickness>0.:
-    shell_properties.append(
-        _F(GROUP_MA=("END_PLATE_A","END_PLATE_B"),
-           EPAIS=end_plate_thickness,VECTEUR=(0.,1.,0.)))
-section=AFFE_CARA_ELEM(MODELE=model,COQUE=tuple(shell_properties))
+))
 steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
 material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 
 # ----------------------------------------------------------------------
-# 03 | APOYOS PUNTUALES Y CHAPAS DE CIERRE ESTRUCTURALES EN A/B
-# En REF_A y REF_B (nudos reales del alma, y=z=0): DY=DZ=0.
-# En REF_M (x=L/2): DX=0 elimina la traslacion axial rigida y
-# DRX=0 elimina el giro rigido torsional sin vincular la seccion.
-# Las chapas extremas aportan rigidez mediante sus elementos COQUE_3D,
-# sin imponer LIAISON_DDL ni LIAISON_SOLIDE ni restringir REF_M.
-# La deformacion de Poisson y el alabeo pueden verse afectados
-# fisicamente por las chapas soldadas en los extremos.
+# 03 | RESTRICCIONES NODALES EN A Y B
+# REF_A (x=0, y=z=0): DX=DY=DZ=0.
+# FLANGES_A (ambos bordes de ala de A): DZ=0 en todos sus nodos.
+# REF_B (x=L, y=z=0): DY=DZ=0.
+# La seccion x=L/2 no recibe ninguna condicion de borde.
+# La restriccion DZ de los bordes de ala A impide el giro rigido
+# alrededor de X, sin imponer un giro o desplazamiento a toda la
+# seccion transversal. No hay acoplamientos cinematicos multipunto.
 # ----------------------------------------------------------------------
 supports=AFFE_CHAR_MECA(MODELE=model,
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
+        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.),
+        _F(GROUP_NO="FLANGES_A",DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
-        _F(GROUP_NO="REF_M",DX=0.,DRX=0.),
     ))
 # ----------------------------------------------------------------------
-# 04 | CARGAS EN LOS EXTREMOS ORIGINALES A/B (SIN PROLONGACIONES)
-# Los SEG3 de carga siguen en x=0 y x=L, sobre los bordes de
-# alas y alma; no se carga la superficie de las chapas de cierre.
+# 04 | CARGAS AXIALES EN LOS BORDES DE LAS PLACAS EN A/B
+# Los SEG3 de carga siguen en x=0 y x=L, sobre los bordes
+# de las dos alas y el alma, sin alterar su distribucion.
 # La carga por placa es q=P*t/A [MN/m].
 # En A la resultante es +P; en B es -P. No hay carga en REF_A/REF_B.
 # ----------------------------------------------------------------------
