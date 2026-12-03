@@ -14,7 +14,6 @@ root = Path(__file__).resolve().parent
 p = json.loads((root/"case.json").read_text(encoding="utf-8"))
 E,nu=(float(p[k]) for k in ("E_MN_m2","nu"))
 tf,tw=(float(p[k]) for k in ("flange_thickness_m","web_thickness_m"))
-P_ref=float(p["reference_force_MN"])
 T=float(p["torque_MNm"])
 G=float(p["G_MN_m2"])
 L=float(p["length_m"])
@@ -42,8 +41,8 @@ material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 #   DY_i = DY_R - z*DRX_R
 #   DZ_i = DZ_R + y*DRX_R
 # DX_i NO se vincula al nodo de referencia por defecto.
-# La compresion se transmite mediante cargas lineales FORCE_ARETE
-# sobre los SEG3 de alas y alma en ambos extremos.
+# En este ensayo no se aplica carga axial; los momentos de torsion
+# se aplican a las referencias de los extremos.
 # ----------------------------------------------------------------------
 bc=p["boundary_conditions"]
 sections=p["sections"]
@@ -66,7 +65,7 @@ for side in ("A","B","M"):
     ref=section_data["reference_node"]
     nodes=section_data["nodes"]
     if ref not in [item["name"] for item in nodes]:
-        raise RuntimeError("Nodo de referencia ausente en el extremo "+side)
+        raise RuntimeError("Nodo de referencia ausente en la seccion "+side)
     for item in nodes:
         name=item["name"]
         if name==ref:
