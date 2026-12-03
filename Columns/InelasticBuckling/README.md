@@ -1,228 +1,253 @@
 # HEB 200 — COQUE_3D column verification
 
-## Ensayo independiente de torsion elastica para medir J
+## Overview
 
-El ensayo de torsion es **independiente** de LA/LBA. Para transmitir
-los momentos concentrados a las secciones, vincula los desplazamientos
-en su plano mediante `LIAISON_DDL` en A, B y M; el apoyo del ensayo
-incluye `REF_M: DX=DRX=0` en `x=L/2`. Esta condicion de borde
-**no se traslada** al modelo LA/LBA. No se aplica compresion axial.
+This example studies elastic linearized buckling (LA/LBA) of an idealized
+HEB 200 column represented by three connected longitudinal shell plates.
+Two **elastic transverse end plates** are included in LA/LBA to limit
+local end-section distortion. They are physical shell elements, not
+rigid kinematic links.
 
-Se aplican momentos concentrados **iguales y opuestos** alrededor del eje X
-en los nodos de referencia `REF_A` y `REF_B`. Dichos nodos son nodos
-reales de `COQUE_3D`, vinculados a las secciones transversales mediante
-`LIAISON_DDL` en el plano YZ. Las componentes `MX` y `DRX` son conjugadas
-en trabajo virtual; el alabeo axial permanece libre.
+An independent elastic torsion test is provided to estimate an equivalent
+Saint-Venant torsion constant. It uses its own torque-distribution
+constraints and **does not include the transverse end plates**.
 
-~~~python
-torsion=AFFE_CHAR_MECA(MODELE=model,FORCE_NODALE=(
-    _F(GROUP_NO="REF_A",MX=+T),
-    _F(GROUP_NO="REF_B",MX=-T),
-))
-~~~
+The structural operators follow the elastic LA/LBA workflow used in
+the existing Viento and CodeAster-Verification examples. Units: MN–m–s.
 
-El momento nominal es `torsion_test.torque_MNm=0.0001` (MN·m).
-Se extraen `DRX` en ambas referencias mediante `POST_RELEVE_T` y
-se calcula:
+## Geometry and finite elements
 
-$
-\begin{array}{rl}
-G&=\dfrac{E}{2(1+\nu)}\\[6pt]
-J_{\mathrm{MEF}}&=\dfrac{TL}{G|\theta_B-\theta_A|}\\[8pt]
-J_{\mathrm{SV}}&\approx\dfrac13[2bt_f^3+(h-t_f)t_w^3]
-\end{array}
-$
+- Longitudinal axis: **X**; cross-sectional coordinates: **Y** and **Z**.
+- Length between end sections: **L = 2.53244823389878 m**, with
+  `A: x=0` and `B: x=L`; there are no axial extensions.
+- Idealized three-plate I-section:
+  flange width `b=0.2 m`, overall depth `h=0.2 m`,
+  flange thickness `t_f=0.015 m`, and web thickness `t_w=0.009 m`.
+  Rolled-section fillets are omitted.
+- Shell elements: **COQUE_3D / QUAD9**; longitudinal groups
+  `FLANGE_TOP`, `WEB`, and `FLANGE_BOTTOM`.
+- LA/LBA also includes `END_PLATE_A` at `x=0` and
+  `END_PLATE_B` at `x=L`. Both are QUAD9 surfaces in the YZ plane.
+  Their midsurfaces span
+  `-b/2 <= y <= b/2` and
+  `-(h-t_f)/2 <= z <= (h-t_f)/2`.
+- The end-plate thickness is parameterized as
+  `t_cap=t_w*end_plate_thickness_ratio_to_web`. The current ratio
+  is **0.5**, giving **t_cap=0.0045 m (4.5 mm)**.
+- All intersection nodes are shared between the transverse plates,
+  longitudinal flanges, and web. No coupling conditions are required
+  to connect these surfaces. The transverse COQUE section properties
+  use a local tangent reference `VECTEUR=(0.,1.,0.)`.
+- Material: `E=200000 MN/m²` and Poisson's ratio `nu=0.3`.
 
-`J_MEF` es una **rigidez torsional equivalente de este ensayo**, no una
-medida independiente de la distribucion de tensiones por espesor. Una
-diferencia con `J_SV` puede provenir de deformacion distorsional,
-restricciones, cinemática del elemento o discretizacion. El ensayo no
-identifica por si solo la causa; observar el campo deformado y refinar
-la malla transversal son verificaciones posteriores.
+### LA/LBA boundary conditions
 
-Desde `Columns/InelasticBuckling`:
+The only prescribed nodal degrees of freedom are:
 
-~~~bash
-python3 run.py --stage torsion --mesh-index 2
-~~~
-
-El resultado se guarda exclusivamente en `results/torsion/M02/`:
-`Column_TORSION_J.csv` (giros, J y error relativo) y
-`Column_TORSION.med` (desplazamientos para ParaView).
-LA/LBA permanece separado en `results/lba/Mxx/`.
-
-**Estado del ensayo de torsion:** se conserva su formulacion propia
-para medir `J_MEF`. No se modifica su aplicacion de par ni sus
-restricciones en esta PR. Como sus condiciones de borde son diferentes,
-la rigidez torsional equivalente no debe interpretarse directamente
-como la del modelo LA/LBA.
-
-**Estado LA/LBA:** variante nueva con tres placas longitudinales y
-restricciones nodales en A y B. Se retiraron los cierres transversales,
-las prolongaciones y las restricciones de la seccion media. Su campo
-LA, espectro LBA y modos deben verificarse mediante una nueva ejecucion.
-
-The file organization follows the small, reproducible examples in **CodeAster-Verification**. The LA/LBA structural operators follow **Viento**. There are no cluster scripts, external campaigns, KC supervisors or automatic stopping rules.
-
-## Modelo estructural
-
-- Seccion **HEB 200 idealizada por tres placas longitudinales conectadas**: ala superior, alma y ala inferior; eje longitudinal **X**.
-- Longitud fisica **L=2.53244823389878 m**, con extremos `x=0` y `x=L`; sin prolongaciones.
-- Tres superficies medias `COQUE_3D`, con nodos compartidos en las intersecciones de alas y alma. No se agregan chapas de cierre transversales.
-- Elementos **QUAD9**; espesor de alas **15 mm**, espesor de alma **9 mm**.
-- No se incluyen los cuatro radios de acuerdo del perfil laminado; no es la seccion laminada exacta.
-- En **LA/LBA** no se imponen relaciones cinematicas multipunto (`LIAISON_DDL` ni `LIAISON_SOLIDE`). Las restricciones se aplican exclusivamente a los grupos nodales detallados debajo.
-- Material elastico: **E=200000 MN/m²**, **ν=0.30**; unidades **MN–m–s**.
-
-## Condiciones de borde LA/LBA
-
-El eje longitudinal es **X**, con **Y** y **Z** en el plano de la seccion.
-Los nodos `REF_A=(0,0,0)` y `REF_B=(L,0,0)` son nodos fisicos
-del alma, en el centro geometrico de las secciones extremas.
-
-| Grupo nodal | Posicion | Restricciones |
+| Nodal group | Position | Fixed DOFs |
 | --- | --- | --- |
-| `REF_A` | `(0,0,0)` | `DX=0, DY=0, DZ=0` |
-| `FLANGES_A` | Ambos bordes de ala en `x=0` | `DZ=0` |
-| `WEB_A` | Borde del alma en `x=0` (sin `REF_A`) | `DY=0` |
-| `REF_B` | `(L,0,0)` | `DY=0, DZ=0` |
-| `FLANGES_B` | Ambos bordes de ala en `x=L` | `DZ=0` |
-| `WEB_B` | Borde del alma en `x=L` (sin `REF_B`) | `DY=0` |
-| `MID_SECTION` | `x=L/2` | **Ninguna** |
+| `REF_A` | `(0,0,0)`; center of the web at A | `DX=DY=DZ=DRX=0` |
+| `REF_B` | `(L,0,0)`; center of the web at B | `DY=DZ=0` |
 
-Los grupos `FLANGES_A` y `FLANGES_B` contienen cada uno **18 nodos**:
-nueve por ala, incluidos los nodos intermedios `QUAD9`.
-Los grupos `WEB_A` y `WEB_B` contienen cada uno **8 nodos**:
-el alma tiene nueve nodos sobre su borde `SEG3`, pero se excluye
-expresamente el nodo central `REF_A` o `REF_B` para que el mismo
-`DY=0` no se asigne en dos factores `DDL_IMPO` distintos.
+There are **no other nodal supports or multipoint constraints** in
+LA/LBA. In particular, the flange and web edge groups are not restrained,
+and no midspan reference constraint is generated.
 
-Estas condiciones restringen los desplazamientos normales de las
-superficies medias en los bordes transversales de A y B, pero no
-prescriben los desplazamientos axiales de todos los nodos ni sus giros.
+The elastic transverse plates provide finite stiffness at the ends;
+their presence can influence local buckling, end-section warping, and
+the torsional modes. Fixing `DRX` at just `REF_A` is not equivalent
+to forcing the entire A cross-section to remain rigid.
 
-El desplazamiento `DX` de `REF_A` establece el origen axial.
-Las restricciones transversales de `REF_B` impiden el giro rigido
-global alrededor de los ejes **Y** y **Z**. Las condiciones normales
-`DZ=0` en los bordes de alas y `DY=0` en los bordes del alma
-tambien eliminan el movimiento rigido alrededor de **X**.
-Las restricciones distribuidas pueden afectar el alabeo y la
-contraccion transversal por Poisson cerca de los extremos.
-**No se fija ningun grado de libertad en el centro de la columna.**
-El nodo `REF_M` puede mantenerse en los metadatos de malla para el
-ensayo de torsion, pero no participa en `DDL_IMPO` de LA/LBA.
+### Axial loading
 
-**Recursos:** `ncpus=1`, `mpi_nbcpu=4`.
+The same self-equilibrated reference compression is applied to the
+six SEG3 edge groups of the **longitudinal** shell plates at `x=0`
+and `x=L`. The transverse plates receive no direct edge forces.
 
-### Carga axial distribuida
+For the idealized three-plate section:
 
-Los bordes de las dos alas y del alma se discretizan con elementos **SEG3** conectados a los **QUAD9** del modelo `COQUE_3D`. Para una compresión de referencia \(P\) y sección de tres placas:
-
-$$
+\[
 \begin{array}{rl}
 A&=2bt_f+(h-t_f)t_w\\[4pt]
-q_{\mathrm{ala}}&=\dfrac{Pt_f}{A}\\[4pt]
-q_{\mathrm{alma}}&=\dfrac{Pt_w}{A}
+q_{\mathrm{flange}}&=\dfrac{P_{\mathrm{ref}}t_f}{A}\\[4pt]
+q_{\mathrm{web}}&=\dfrac{P_{\mathrm{ref}}t_w}{A}
 \end{array}
-$$
+\]
 
-Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B: A en `x=0` y B en `x=L`. Las resultantes son respectivamente \(+P\) y \(-P\), sin cargas concentradas sobre `REF_A` ni `REF_B`. Los grupos `SEG3` son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`. Estas lineas coinciden con los bordes fisicos de las tres placas longitudinales.
+At A, `FORCE_ARETE` applies `+q`; at B, it applies `-q`,
+resulting in `+P_ref` and `-P_ref` respectively.
+The element groups are now named in English:
 
-Las opciones `boundary_conditions.restrain_warping_at_a/b`
-se mantienen exclusivamente para el ensayo independiente
-`Column_TORSION.comm`. LA/LBA no las utiliza.
+| End A | End B | Direction |
+| --- | --- | --- |
+| `TOP_FLANGE_A` | `TOP_FLANGE_B` | `FX=+/-q_flange` |
+| `WEB_EDGE_A` | `WEB_EDGE_B` | `FX=+/-q_web` |
+| `BOTTOM_FLANGE_A` | `BOTTOM_FLANGE_B` | `FX=+/-q_flange` |
 
-The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
+The six groups are `SEG3` **element groups** used for loading;
+they are not nodal support groups.
 
-## Analytical checks
+### LA/LBA calculations and output
 
-Let b be the flange width, h the overall depth, tf the flange thickness, tw the web thickness, hw=h−tf the distance between flange midsurfaces, and zf=hw/2.
+`Column_LA_LBA.comm` computes the static elastic state by
+`MECA_STATIQUE`, extracts the integration-point stress
+`SIEF_ELGA` to assemble `RIGI_GEOM`, and uses
+`CALC_MODES(TYPE_RESU="MODE_FLAMB", OPTION="PLUS_PETITE")`
+to obtain the smallest buckling eigenvalues.
 
-$$
+`Column_LA.med` stores `DEPL` and three exported shell-stress
+results: `LA_INF_SIGM`, `LA_MOY_SIGM`, and `LA_SUP_SIGM`.
+They are constructed with `CALC_CHAMP(SIGM_ELNO)` and
+`POST_CHAMP(EXTR_COQUE)`. Note that `SIGM_ELNO` values are
+extrapolated to nodes, not raw Gauss-point stresses. Directly exporting
+`SIEF_ELGA` subpoints from COQUE_3D/QUAD9 to MED is not supported
+by the workflow used here.
+
+`Column_LBA.med` contains the modal displacements; and
+`Column_LBA_modes.csv` reports positive buckling load factors and
+their critical loads in MN, together with Euler reference values.
+
+For `P_ref=1 MN`, the nominal axial stress in the longitudinal
+plates is `-P_ref/A=-130.463 MN/m²`. Local stresses near the
+junctions and constraints need not be uniform.
+
+## Independent elastic torsion test
+
+`Column_TORSION.comm` estimates an equivalent torsional stiffness.
+It uses only the three longitudinal shell plates, **without end plates**.
+Equal and opposite concentrated moments about X are applied to
+`REF_A` and `REF_B` and distributed by end-section
+`LIAISON_DDL` equations.
+
+These equations tie only the transverse displacement components to
+the end reference rotations:
+
+\[
+\begin{array}{rl}
+u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[4pt]
+u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
+\end{array}
+\]
+
+There is **no axial-displacement coupling**, so individual end nodes
+can warp axially. There are no editable `restrain_warping_at_a` or
+`restrain_warping_at_b` configuration flags.
+
+The torsion test now also uses **only REF_A and REF_B**:
+`REF_A: DX=DY=DZ=DRX=0`; `REF_B: DY=DZ=0`.
+The former midspan reference has been removed. This changes the
+torsion-test fixture compared with older results; the equivalent
+torsion constant must be recalculated before comparison.
+
+The equivalent section torsion constant is evaluated as
+
+\[
+\begin{array}{rl}
+G&=\dfrac{E}{2(1+\nu)}\\[6pt]
+J_{\mathrm{FE}}&=\dfrac{TL}{G|\theta_B-\theta_A|}\\[8pt]
+J_{\mathrm{SV}}&\approx\dfrac{1}{3}\left[2bt_f^3+(h-t_f)t_w^3\right]
+\end{array}
+\]
+
+`J_FE` (CSV field `J_MEF_m4`) is a test-dependent equivalent value.
+It may differ from the thin-wall Saint-Venant approximation due to
+distortional deformation, mesh resolution, or end constraints.
+Its agreement does not by itself validate the LA/LBA boundary conditions.
+
+Outputs are `results/torsion/Mxx/Column_TORSION_J.csv`
+and `Column_TORSION.med`.
+
+## Analytical references
+
+For the simplified three-plate section, let `h_w=h-t_f` be the
+distance between flange midsurfaces and `z_f=h_w/2`:
+
+\[
 \begin{array}{rl}
 A_s&=2bt_f+h_wt_w\\[6pt]
 I_{y,s}&=2\left(bt_fz_f^2+\dfrac{bt_f^3}{12}\right)+\dfrac{t_wh_w^3}{12}\\[8pt]
 I_{z,s}&=\dfrac{2t_fb^3}{12}+\dfrac{h_wt_w^3}{12}
 \end{array}
-$$
+\]
 
-The corresponding Euler benchmarks are
+The corresponding idealized pinned-end Euler loads are
 
-$$
-P_{E,i}=\dfrac{\pi^2EI_{i,s}}{L^2}.
-$$
+\[
+P_{E,i}=\frac{\pi^2EI_{i,s}}{L^2}.
+\]
 
-For the initial geometry, **A_s=0.007665 m²**, **Iy,s=5.619871875×10⁻⁵ m⁴**, **Iz,s=2.001123875×10⁻⁵ m⁴**. These give approximately **6.15918 MN** (weak axis) and **17.29717 MN** (strong axis).
+For the initial section, `A_s=0.007665 m²`,
+`I_y=5.619871875e-5 m4` and `I_z=2.001123875e-5 m4`,
+giving **6.15918 MN** (weak-axis flexure) and
+**17.29717 MN** (strong-axis flexure).
+The FE modal ordering need not match the Euler ordering.
+These Euler loads are reference values, not guaranteed critical
+loads for the end-plated shell model.
 
-**The first LBA eigenvalue is not assumed to be an Euler bending mode.** Interpret modes from their eigenvectors in ParaView and then compare the relevant flexural modes against Euler.
+## Parameters and mesh densities
 
-## Parameters and meshes
+All user inputs are in `parameters.json`. Key parameters:
 
-All inputs are in **parameters.json**. The physical length is an independent geometric input:
-
-~~~json
+```json
 "geometry": {
   "profile": "HEB 200",
   "length_m": 2.53244823389878,
   "width_m": 0.2,
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
-  "web_thickness_m": 0.009
+  "web_thickness_m": 0.009,
+  "end_plate_thickness_ratio_to_web": 0.5
 }
-~~~
+```
 
-The mesh settings are grouped separately:
+The discretization uses `axial_elements=[10,20,40,80]` and
+four transverse elements in each longitudinal flange and in the web.
+Each end plate adds `4×4=16` QUAD9 elements.
 
-~~~json
-"mesh": {
-  "axial_elements": [10, 20, 40, 80],
-  "flange_width_elements": 4,
-  "web_height_elements": 4
-},
-"lba_num_modes": 12
-~~~
+| Mesh | Longitudinal QUAD9 | End-plate QUAD9 | LA/LBA total | Torsion total |
+| --- | ---: | ---: | ---: | ---: |
+| M01 | 120 | 32 | 152 | 120 |
+| M02 | 240 | 32 | 272 | 240 |
+| M03 | 480 | 32 | 512 | 480 |
+| M04 | 960 | 32 | 992 | 960 |
 
-La cantidad de elementos axiales entre A y B corresponde a
-`[10,20,40,80]` para los modelos M01–M04, respectivamente.
-Con cuatro elementos transversales en cada ala y cuatro en el alma,
-los totales son **120, 240, 480 y 960 QUAD9**.
-Ambas etapas (`lba` y `torsion`) utilizan esta misma malla;
-cada etapa conserva su archivo `.comm` y sus condiciones de borde.
+The number of eigenvalues requested is controlled by
+`lba_num_modes=12`. No spectral search interval is imposed.
+Repeated or closely spaced eigenvalues should be inspected numerically.
 
-The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
+## Run commands
 
-## Commands
+From `Columns/InelasticBuckling/`:
 
-Run from **Columns/InelasticBuckling/**:
+```bash
+# Prepare M02 without running Code_Aster
+python3 run.py --stage lba --mesh-index 2 --prepare-only
 
-~~~bash
-# Prepare inputs without Code_Aster
-python3 run.py --stage lba --mesh-index 1 --prepare-only
+# Run M02 LA/LBA
+python3 run.py --stage lba --mesh-index 2
 
-# Execute M01 LA/LBA
-python3 run.py --stage lba --mesh-index 1
-
-# Execute all configured mesh densities
+# Run all configured LA/LBA meshes
 python3 run.py --stage lba
-~~~
 
-Each case is isolated in **results/lba/Mxx/**. It has shell.mail, case.json, mesh.json, Column_LA_LBA.comm, Column_LA_LBA.export and, after a successful solver run, Column_LA.med, Column_LBA.med, Column_LBA_modes.csv and solver diagnostics.
+# Run the independent torsion test
+python3 run.py --stage torsion --mesh-index 2
+```
 
-`Column_LA.med` guarda los desplazamientos `DEPL` y las tensiones `SIGM_ELNO` del estado LA en tres niveles del espesor: `LA_INF_SIGM`, `LA_MOY_SIGM` y `LA_SUP_SIGM`. Se utiliza `CALC_CHAMP(CONTRAINTE=('SIGM_ELNO',))` seguido de `POST_CHAMP(EXTR_COQUE=...)`, como en `Viento/TanqueViento_GNIA_Riks.comm`, porque `IMPR_RESU` no admite exportar directamente los subpuntos `SIEF_ELGA` de `COQUE_3D/QUAD9` al formato MED (`SP_SHELL/QU9`). Las tensiones `SIGM_ELNO` son **extrapoladas a los nodos**, no valores originales en puntos de Gauss; `INF` y `SUP` dependen de la orientacion local de cada placa. En LA, para `P_ref=1 MN`, la compresion axial nominal es `-P_ref/A=-130.463 MN/m²`; verificar su distribucion en alas y alma, teniendo en cuenta los ejes locales y los efectos de borde. El campo original `SIEF_ELGA` se conserva para `RIGI_GEOM` sin modificaciones y el procedimiento de LBA no cambia.
+Each case is isolated under `results/lba/Mxx/` or
+`results/torsion/Mxx/`. A new run removes the corresponding
+previous result directory. Close ParaView files from that directory
+before rerunning under a Windows-mounted WSL path.
 
-Re-running a mesh removes its Mxx directory. When working under a Windows-mounted directory in WSL, close ParaView files loaded from that directory beforehand.
+Solver resources currently specify `ncpus=1` and `mpi_nbcpu=4`.
 
-## Later analyses — not implemented yet
+## Validation status and further developments
 
-Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Column_GNIA_Riks.comm** and **Column_GMNIA_Riks.comm**. The implementation should follow the concise **C03 Verification** workflow, not the multi-machine infrastructure of Viento.
+**Code_Aster execution is pending for this variant.** Check the
+conforming end-plate intersections, shell orientations, supports,
+axial force transfer, LA stress fields, and all extracted LBA modes.
+In particular, inspect possible end-web or flange-localized modes,
+torsion, and strong- and weak-axis flexure.
 
-The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
-
-**Validacion pendiente:** ejecutar el nuevo LA/LBA en Code_Aster 18.1.8,
-verificar `FLANGES_A` y los apoyos, comprobar que no haya grados de
-libertad rigidos ni modos espurios, examinar el campo previo
-`LA_INF_SIGM`, `LA_MOY_SIGM`, `LA_SUP_SIGM` y comparar el
-espectro LBA con las variantes anteriores. La compresion axial
-nominal de referencia es `-P_ref/A=-130.463 MN/m²`; no debe
-presuponerse uniformidad exacta junto a las restricciones.
-El ensayo de torsion permanece independiente y sin modificaciones.
+Future nonlinear analyses could implement GNA, GNIA, and GMNIA using
+the same clearly documented geometry and boundary assumptions.
+They are not implemented by this example.
