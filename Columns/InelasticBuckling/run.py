@@ -26,7 +26,7 @@ def read_parameters()->dict:
                 "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    if g["end_conditions"]!="pinned-pinned with in-plane rigid end sections":
+    if g["end_conditions"]!="pinned-pinned with in-plane rigid end and midspan sections":
         raise ValueError("Unexpected support idealization")
     bc=p.get("boundary_conditions",{})
     for key in ("restrain_warping_at_a","restrain_warping_at_b"):
@@ -89,7 +89,7 @@ def prepare(p:dict,index:int)->Path:
         "reference_force_MN":p["reference_force_MN"],
         "lba_num_modes":p["lba_num_modes"],
         "boundary_conditions":p["boundary_conditions"],
-        "end_sections":stats["end_sections"]}
+        "sections":stats["sections"]}
     (folder/"case.json").write_text(json.dumps(case,indent=2)+"\n",encoding="utf-8")
     (folder/"mesh.json").write_text(json.dumps(stats,indent=2)+"\n",encoding="utf-8")
     stem="Column_LA_LBA"

@@ -10,7 +10,7 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- Las secciones extremas son rígidas solamente **en su plano YZ**, mediante `LIAISON_DDL`. No se utiliza `LIAISON_SOLIDE`. En `REF_A` se fija `DY=DZ=DRX=0`, en `REF_B` se fija `DY=DZ=0` y en `ANCHOR_A` (un único nodo físico distinto de `REF_A`) se fija únicamente `DX=0`.
+- Las secciones **A, B y M (x=L/2)** son rígidas únicamente en su plano `YZ`, mediante `LIAISON_DDL`; no se usa `LIAISON_SOLIDE`. En `REF_A` y `REF_B` se fija solamente `DY=DZ=0`; en `REF_M` se fija `DRX=0` y en un único nodo físico `ANCHOR_M` de la sección central se fija `DX=0`.
 - El **alabeo axial es libre por defecto** en ambos extremos. La carga axial se aplica en las seis líneas de borde `SEG3` mediante `FORCE_ARETE`, distribuida proporcionalmente a los espesores; no se impone ninguna ecuación de `DX` medio.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
@@ -25,7 +25,17 @@ u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
 \end{array}
 $$
 
-Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `ANCHOR_A`, un nodo del alma del extremo A distinto de `REF_A`, para eliminar la traslación rígida longitudinal sin imponer desplazamiento axial nulo en el nodo de referencia.
+Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `ANCHOR_M`, un nodo físico del alma en \(x=L/2\), distinto de `REF_M`; así se elimina la traslación rígida longitudinal sin imponer desplazamiento axial nulo al nodo de referencia central ni al resto de la sección.
+
+### Referencia torsional central
+
+La malla incluye una sección en `x=L/2` para todas las discretizaciones axiales actuales (10, 20, 40 y 80 elementos). En el centro del alma se identifica el nodo `REF_M=(L/2,0,0)`, perteneciente a `MID_SECTION`. El nodo de anclaje axial `ANCHOR_M=(L/2,0,z_f/n_z)` también pertenece a esa sección, pero es distinto de `REF_M`.
+
+Los desplazamientos `DY` y `DZ` de **todos** los nodos de la sección `MID_SECTION` se relacionan con `REF_M` mediante las mismas ecuaciones de sección rígida en el plano que se emplean en A y B. El apoyo `DRX=0` se aplica **solo** a `REF_M`; `DRX` de A y B queda libre, y `DY`, `DZ` de `REF_M` no se restringen. Los desplazamientos `DX` de los nodos centrales son libres salvo en `ANCHOR_M`, donde se fija `DX=0`; el resto de la sección puede alabear.
+
+Este dispositivo de referencia central no es neutro frente a las deformaciones locales: idealiza una sección indeformable en el plano `YZ` en mitad de la columna. Es adecuado para comprobar inicialmente la primera forma torsional global antisimétrica, pero las cargas críticas y los modos locales deberán compararse con una formulación que no imponga esa rigidez intermedia.
+
+**Recursos de cálculo:** `ncpus=1`, `mpi_nbcpu=4` (cuatro procesos MPI).
 
 ### Carga axial distribuida
 
@@ -56,9 +66,9 @@ Para controlar ambos extremos independientemente:
 }
 ~~~
 
-Restricciones: `REF_A: DY=DZ=DRX=0`; `REF_B: DY=DZ=0`; `ANCHOR_A: DX=0`. El grado de libertad `DRX` del nodo de referencia A se utiliza en las ecuaciones `LIAISON_DDL` del plano `YZ`. Al fijarlo se establece el origen de giro torsional de la barra. La única restricción axial se aplica a un nodo físico del alma diferente del de referencia. Los restantes desplazamientos longitudinales de las secciones no se vinculan entre sí, por lo que el alabeo continúa permitido.
+Restricciones: `REF_A: DY=DZ=0`; `REF_B: DY=DZ=0`; `REF_M: DRX=0` (con `x=L/2`); `ANCHOR_M: DX=0`. Los dos extremos pueden girar alrededor del eje longitudinal. El giro generalizado `DRX` de `REF_M` participa en los vínculos de la sección central, por lo que allí se impone giro torsional nulo, sin restringir traslaciones transversales. Los desplazamientos longitudinales individuales no se acoplan en A, B ni M por defecto.
 
-**Nota de estabilidad:** `DX=0` en el único nodo físico `ANCHOR_A` elimina la traslación axial rígida y `DRX=0` en `REF_A` elimina el giro rígido de toda la sección de A. Ninguna de esas dos restricciones impone igualdad de desplazamientos axiales a todos los nodos; sin embargo, son condiciones puntuales cuya influencia sobre el espectro LBA debe verificarse. También es necesario revisar las ecuaciones lineales de vínculo antes de análisis con giros finitos.
+**Nota de estabilidad:** `DX=0` en el nodo físico `ANCHOR_M` elimina la traslación axial rígida y `DRX=0` en `REF_M` fija la referencia torsional en `x=L/2`. La sección central se hace indeformable **en su plano** mediante ecuaciones multipunto; **esto agrega rigidez transversal local y puede alterar modos distorsionales y locales**. El giro torsional nulo en el centro es compatible con una primera forma global antisimétrica, pero **no impone por sí mismo simetría de todas las deformadas** ni constituye una mera normalización algebraica del espectro de cáscara. Se deben verificar nuevamente los modos, las tensiones LA y la convergencia con la malla. Para giros finitos habrá que revisar la formulación lineal de los vínculos.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
@@ -96,7 +106,7 @@ All inputs are in **parameters.json**. The physical length is an independent geo
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
   "web_thickness_m": 0.009,
-  "end_conditions": "pinned-pinned with in-plane rigid end sections"
+  "end_conditions": "pinned-pinned with in-plane rigid end and midspan sections"
 }
 ~~~
 

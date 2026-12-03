@@ -8,7 +8,7 @@
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
     "web_thickness_m": 0.009,
-    "end_conditions": "pinned-pinned with in-plane rigid end sections"
+    "end_conditions": "pinned-pinned with in-plane rigid end and midspan sections"
   },
   "boundary_conditions": {
     "restrain_warping_at_a": false,
@@ -32,7 +32,7 @@
   "lba_num_modes": 12,
   "resources": {
     "ncpus": 1,
-    "mpi_nbcpu": 1,
+    "mpi_nbcpu": 4,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
   }

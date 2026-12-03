@@ -22,6 +22,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         raise ValueError("Invalid plate thicknesses")
     if any(type(n) is not int or n < 2 for n in (nx,ny,nz)):
         raise ValueError("All QUAD9 element counts must be integers >= 2")
+    if nx%2:
+        raise ValueError("axial_elements debe ser par para tener una seccion en x=L/2")
     zf = (h-tf)/2
 
     # Shared coordinate lookup makes the web-to-flange connection conforming.
@@ -58,15 +60,21 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
 
     ref_a=node(0,0,0)
     ref_b=node(length_m,0,0)
+    ref_m=node(length_m/2,0,0)
+    mid_nodes={name for name,x,y,z in coords
+               if abs(x-length_m/2)<1.e-10*length_m}
     if ref_a not in end_a or ref_b not in end_b:
         raise RuntimeError("No active centroidal web reference nodes at the ends")
+    if ref_m not in mid_nodes:
+        raise RuntimeError("El nodo central de x=L/2 debe pertenecer a la malla")
+    if len(mid_nodes)!=2*(2*ny+1)+(2*nz+1)-2:
+        raise RuntimeError("Seccion central incompleta en x=L/2")
 
-    # Nodo fisico del alma para fijar SOLO el desplazamiento axial.
-    # Distinto de REF_A: se utiliza el primer nodo intermedio QUAD9
-    # por encima del centro de la seccion en el extremo A.
-    anchor_a=node(0.0,0.0,zf/nz)
-    if anchor_a==ref_a or anchor_a not in end_a:
-        raise RuntimeError("ANCHOR_A debe pertenecer al extremo A y ser distinto de REF_A")
+    # Anclaje axial puntual en la seccion media, distinto de REF_M.
+    # No modifica la libertad de alabeo del resto de los nodos.
+    anchor_m=node(length_m/2,0.0,zf/nz)
+    if anchor_m==ref_m or anchor_m not in mid_nodes:
+        raise RuntimeError("ANCHOR_M debe estar en x=L/2 y ser distinto de REF_M")
 
     # Bordes extremos SEG3: un segmento por arista de QUAD9.
     # Los nodos de extremo son los mismos de las superficies COQUE_3D.
@@ -90,9 +98,10 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
                 edge_groups[group_name].append(name)
 
     coords_by_name={name:(x,y,z) for name,x,y,z in coords}
-    end_sections={}
-    for side,ref,node_set in (("A",ref_a,end_a),("B",ref_b,end_b)):
-        end_sections[side]={
+    sections={}
+    for side,ref,node_set in (("A",ref_a,end_a),("B",ref_b,end_b),
+                              ("M",ref_m,mid_nodes)):
+        sections[side]={
             "reference_node":ref,
             "nodes":[{"name":name,
                       "y_m":coords_by_name[name][1],
@@ -107,8 +116,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     groups_no={
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
-        "REF_A":[ref_a],"REF_B":[ref_b],
-        "ANCHOR_A":[anchor_a]}
+        "MID_SECTION":sorted(mid_nodes,key=lambda s:int(s[1:])),
+        "REF_A":[ref_a],"REF_B":[ref_b],"REF_M":[ref_m],
+        "ANCHOR_M":[anchor_m]}
     def group_write(stream,keyword,name,ids):
         stream.write(f"{keyword} NOM={name}\n")
         for i in range(0,len(ids),8):
@@ -138,8 +148,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "edge_groups":{name:len(items) for name,items in edge_groups.items()},
         "axial_elements":nx,"flange_width_elements":ny,
         "web_height_elements":nz,"end_a_nodes":len(end_a),
-        "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
-        "anchor_a":anchor_a,"anchor_a_xyz":[0.0,0.0,zf/nz],
+        "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
+        "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
+        "anchor_m":anchor_m,"anchor_m_xyz":[length_m/2,0.0,zf/nz],
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
-        "end_sections":end_sections,
-        "note":"SEG3 edge loads; in-plane end constraints; free axial warping by default"}
+        "sections":sections,
+        "note":"SEG3 edge loads; in-plane end and midspan constraints; free axial warping by default"}
