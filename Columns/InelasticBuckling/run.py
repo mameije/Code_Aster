@@ -136,7 +136,7 @@ def check_material_parameters(r: dict, material: dict) -> None:
             raise ValueError("bilinear.tangent_modulus_MN_m2 must be in [0,E)")
     elif model == "SMOOTH":
         values = material["smooth"]
-        sy = values["initial_yield_stress_MN_m2"]
+        sy = values["proportional_limit_MN_m2"]
         proof = values["proof_stress_MN_m2"]
         offset = values["proof_plastic_strain"]
         n = values["exponent"]
@@ -145,21 +145,22 @@ def check_material_parameters(r: dict, material: dict) -> None:
             raise ValueError("All smooth steel inputs must be finite numbers")
         if not (0. < sy < proof and offset > 0. and 2. < n <= 12.):
             raise ValueError(
-                "SMOOTH requires 0 < initial_yield < proof_stress, "
+                "SMOOTH requires 0 < proportional_limit < proof_stress, "
                 "positive proof plastic strain and 2 < exponent <= 12")
         if not math.isfinite(smooth_power_coefficient(material)):
             raise ValueError("Nonfinite ECRO_PUIS coefficient; revise smooth steel inputs")
 
 
 def smooth_power_coefficient(material: dict) -> float:
-    """Calibrate ECRO_PUIS A_PUIS to a specified proof plastic strain.
+    """Calibrate ECRO_PUIS A_PUIS from the proportional limit and proof strain.
 
-    For sigma >= SY:
+    In the native material model, SY is the proportional limit and
+    coincides with the onset of plastic flow. For sigma >= SY:
       epsilon = sigma/E + a*SY/E*((sigma-SY)/SY)**n.
     At proof_stress, epsilon_plastic equals proof_plastic_strain.
     """
     curve = material["smooth"]
-    sy = float(curve["initial_yield_stress_MN_m2"])
+    sy = float(curve["proportional_limit_MN_m2"])
     proof = float(curve["proof_stress_MN_m2"])
     offset = float(curve["proof_plastic_strain"])
     n = float(curve["exponent"])
@@ -258,8 +259,8 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
             elif p["riks"]["material_model"] == "SMOOTH":
                 curve = material["smooth"]
                 case.update(
-                    smooth_yield_stress_MN_m2=float(
-                        curve["initial_yield_stress_MN_m2"]),
+                    smooth_proportional_limit_MN_m2=float(
+                        curve["proportional_limit_MN_m2"]),
                     smooth_proof_stress_MN_m2=float(curve["proof_stress_MN_m2"]),
                     smooth_proof_plastic_strain=float(curve["proof_plastic_strain"]),
                     smooth_power_exponent=float(curve["exponent"]),
