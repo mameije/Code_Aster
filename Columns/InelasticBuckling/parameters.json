@@ -12,7 +12,9 @@
   },
   "material": {
     "E_MN_m2": 200000,
-    "nu": 0.3
+    "nu": 0.3,
+    "yield_stress_MN_m2": 235,
+    "hardening_tangent_MN_m2": 2000
   },
   "mesh": {
     "element_sizes_m": [
@@ -48,6 +50,7 @@
     "relative_residual_tolerance": 0.000001,
     "failure_subdivision_count": 2,
     "failure_subdivision_levels": 5,
-    "pivot_diagnostics": true
+    "pivot_diagnostics": true,
+    "material_model": "ELASTOPLASTIC"
   }
 }
