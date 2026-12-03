@@ -195,8 +195,23 @@ An incompatible or stale imperfection is rejected.
 ## Arc-length continuation and Newton inertia
 
 The solver uses the native `LONG_ARC` pilot on translations
-`DX,DY,DZ` of all shell nodes in `PILOT_NODES`. This nodal group
-is used solely to select pilot DOFs and does **not** impose a support.
+`DX,DY,DZ` of the **eight perimeter nodes of each QUAD9** in
+`PILOT_NODES`. The ninth central QUAD9 node has no translational
+degrees of freedom in `COQUE_3D` and **must be excluded**: selecting
+it produces `<MECANONLINE5_50>` ("composante DX ... numérotation").
+The mesh generator builds the pilot group from the first eight
+connectivity nodes of every element, deduplicates shared nodes, and
+checks that `MID_WEB`, `REF_A` and `REF_B` are physically eligible.
+
+For M03, the mesh has 2687 nodes and 644 QUAD9 elements; the pilotage
+group contains **2043 translational nodes**, while 644 element-center
+nodes are excluded. The counts are written to `mesh.json` as
+`pilot_nodes_with_translations` and
+`quad9_center_only_nodes_excluded`.
+
+This nodal group is used solely to select pilot DOFs and does
+**not** impose an additional support. Its norm depends on the number
+of selected nodes and must be considered when refining the mesh.
 
 The `riks` JSON block supplies AUTO/FIXED stepping, initial, minimum
 and maximum nominal steps, total arc parameter, Newton convergence,
@@ -237,7 +252,8 @@ point, and Newton factorization may precede the finally archived state.
 ### Tracked equilibrium path and physical points
 
 Riks uses the native `LONG_ARC` metric over the translations
-`DX,DY,DZ` of **all active shell nodes**. This does not constrain
+`DX,DY,DZ` of **all QUAD9 perimeter nodes carrying those degrees of
+freedom**, not the central QUAD9 nodes. This does not constrain
 any physical nodes. The scalar arc-length parameter is logged as
 `arc_length_m`, along with `arc_increment_m` and
 `pseudo_time`. It is **not** a single-node displacement.
