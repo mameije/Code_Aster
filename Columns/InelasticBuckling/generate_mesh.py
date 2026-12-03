@@ -61,9 +61,42 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     if ref_a not in end_a or ref_b not in end_b:
         raise RuntimeError("No active centroidal web reference nodes at the ends")
 
+    # Bordes extremos SEG3: un segmento por arista de QUAD9.
+    # Los nodos de extremo son los mismos de las superficies COQUE_3D.
+    segments={}
+    edge_groups={}
+    for side,x in (("A",0.0),("B",length_m)):
+        for prefix,npart in (("ALA_SUP",ny),("ALMA",nz),("ALA_INF",ny)):
+            group_name=f"{prefix}_{side}"
+            edge_groups[group_name]=[]
+            def boundary_node(j):
+                if prefix=="ALMA":
+                    return node(x,0.0,-zf+2*zf*j/(2*npart))
+                y=-b/2+b*j/(2*npart)
+                return node(x,y,zf if prefix=="ALA_SUP" else -zf)
+            for j in range(npart):
+                a=boundary_node(2*j)
+                b_end=boundary_node(2*j+2)
+                mid=boundary_node(2*j+1)
+                name=f"S{len(segments)+1}"
+                segments[name]=(a,b_end,mid)
+                edge_groups[group_name].append(name)
+
+    coords_by_name={name:(x,y,z) for name,x,y,z in coords}
+    end_sections={}
+    for side,ref,node_set in (("A",ref_a,end_a),("B",ref_b,end_b)):
+        end_sections[side]={
+            "reference_node":ref,
+            "nodes":[{"name":name,
+                      "y_m":coords_by_name[name][1],
+                      "z_m":coords_by_name[name][2]}
+                     for name in sorted(node_set,key=lambda n:int(n[1:]))]
+        }
+
     groups_ma={group:[eid for eid,(part,_) in elements.items() if part==group]
                for group in ("FLANGE_TOP","WEB","FLANGE_BOTTOM")}
     groups_ma["SHELL"]=list(elements)
+    groups_ma.update(edge_groups)
     groups_no={
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
@@ -82,6 +115,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         out.write("FINSF\nQUAD9\n")
         for eid,(_,conn) in elements.items():
             out.write(f"{eid} "+" ".join(conn[:4])+"\n "+" ".join(conn[4:])+"\n")
+        out.write("FINSF\nSEG3\n")
+        for eid,conn in segments.items():
+            out.write(f"{eid} "+" ".join(conn)+"\n")
         out.write("FINSF\n")
         for name,ids in groups_ma.items():
             group_write(out,"GROUP_MA",name,ids)
@@ -90,8 +126,11 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         out.write("FIN\n")
     return {
         "num_elements":len(elements),"num_nodes":len(nodes),
+        "num_edge_segments":len(segments),
+        "edge_groups":{name:len(items) for name,items in edge_groups.items()},
         "axial_elements":nx,"flange_width_elements":ny,
         "web_height_elements":nz,"end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
-        "note":"Fillets omitted; rigid end diaphragms specified in the comm file"}
+        "end_sections":end_sections,
+        "note":"SEG3 edge loads; in-plane end constraints; free axial warping by default"}

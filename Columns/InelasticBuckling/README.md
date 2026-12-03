@@ -10,9 +10,55 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- The ends have **rigid diaphragms** imposed with **LIAISON_SOLIDE**. At the centroidal reference node of END_A, DX, DY, DZ and DRX are fixed. At END_B, DY and DZ are fixed. Flexural rotations remain free at both ends.
-- The diaphragms also restrain cross-sectional warping at the ends. Torsional eigenmodes must be interpreted with that restriction.
+- Las secciones extremas son rígidas solamente **en su plano YZ**, mediante `LIAISON_DDL`. No se utiliza `LIAISON_SOLIDE`. En `REF_A` se fija `DX=DY=DZ=DRX=0`; en `REF_B` se fija `DY=DZ=0`.
+- El **alabeo axial es libre por defecto** en ambos extremos. La carga axial se aplica en las seis líneas de borde `SEG3` mediante `FORCE_ARETE`, distribuida proporcionalmente a los espesores; no se impone ninguna ecuación de `DX` medio.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
+
+## Condiciones de borde y alabeo
+
+El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**. En cada extremo se usa el nodo existente de la malla situado en `(y,z)=(0,0)` como referencia. Las relaciones lineales de compatibilidad son:
+
+$$
+\begin{array}{rl}
+u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[6pt]
+u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
+\end{array}
+$$
+
+Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos de los bordes. Se permite que \(u_{x,i}\) varíe sobre cada sección y, por tanto, que la sección alabee. La única restricción axial puntual es \(DX=0\) en `REF_A` para eliminar la traslación rígida longitudinal.
+
+### Carga axial distribuida
+
+Los bordes de las dos alas y del alma se discretizan con elementos **SEG3** conectados a los **QUAD9** del modelo `COQUE_3D`. Para una compresión de referencia \(P\) y sección de tres placas:
+
+$$
+\begin{array}{rl}
+A&=2bt_f+(h-t_f)t_w\\[4pt]
+q_{\mathrm{ala}}&=\dfrac{Pt_f}{A}\\[4pt]
+q_{\mathrm{alma}}&=\dfrac{Pt_w}{A}
+\end{array}
+$$
+
+Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos de borde son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`.
+
+Si se activa la restriccion de alabeo, la ecuacion axial en ese extremo se sustituye por la condicion de seccion plana:
+
+$$
+u_{x,i}=u_{x,R}+z_i\theta_{y,R}-y_i\theta_{z,R}.
+$$
+
+Para controlar ambos extremos independientemente:
+
+~~~json
+"boundary_conditions": {
+  "restrain_warping_at_a": false,
+  "restrain_warping_at_b": false
+}
+~~~
+
+Las restricciones sobre los nodos de referencia son: `REF_A: DX=DY=DZ=DRX=0` y `REF_B: DY=DZ=0`. Solo se fija `DRX` en A para eliminar el giro torsional de cuerpo rigido global; `DRX` permanece libre en B y el alabeo axial de los nodos no se restringe por este motivo.
+
+**Nota de estabilidad:** `DX=DRX=0` en `REF_A` elimina los movimientos rígidos axial y torsional, pero no impone alabeo nulo. Debemos validar la independencia de las ecuaciones `LIAISON_DDL`, el campo de tensiones LA y las formas modales LBA. Estas ecuaciones de vínculo son lineales; antes de GNA/GNIA/GMNIA habrá que revisar su formulación para giros finitos.
 
 The column length is specified directly as `geometry.length_m` in `parameters.json`. The initial value preserves the physical length used in the previous version, but **no tabulated section properties or slenderness are needed to calculate it**. The area and inertias of the simplified three-plate section are calculated from the geometric dimensions and are used as analytical references for Euler buckling.
 
@@ -50,7 +96,7 @@ All inputs are in **parameters.json**. The physical length is an independent geo
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
   "web_thickness_m": 0.009,
-  "end_conditions": "pinned-pinned with rigid end diaphragms"
+  "end_conditions": "pinned-pinned with in-plane rigid end sections"
 }
 ~~~
 
@@ -94,4 +140,4 @@ Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Colum
 
 The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
 
-**Validation boundary:** the Python generator and input preparation can be checked without Code_Aster. The new COQUE_3D LA/LBA, its boundary multipoint constraints, modes and MED outputs have **not yet been solver-validated**.
+**Validación pendiente:** la nueva formulación con bordes SEG3, fuerzas distribuidas y vínculos en el plano debe ejecutarse en Code_Aster 18.1.8. Hasta entonces no se dan por validadas las tensiones de compresión LA, las restricciones multipunto ni los modos LBA.

@@ -26,8 +26,12 @@ def read_parameters()->dict:
                 "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    if g["end_conditions"]!="pinned-pinned with rigid end diaphragms":
+    if g["end_conditions"]!="pinned-pinned with in-plane rigid end sections":
         raise ValueError("Unexpected support idealization")
+    bc=p.get("boundary_conditions",{})
+    for key in ("restrain_warping_at_a","restrain_warping_at_b"):
+        if type(bc.get(key)) is not bool:
+            raise ValueError("boundary_conditions."+key+" debe ser booleano")
     if not (0<float(m["E_MN_m2"])<math.inf and -1<float(m["nu"])<0.5):
         raise ValueError("Invalid elastic material")
     counts=p.get("mesh",{}).get("axial_elements",[])
@@ -83,7 +87,9 @@ def prepare(p:dict,index:int)->Path:
         "flange_thickness_m":g["flange_thickness_m"],
         "web_thickness_m":g["web_thickness_m"],
         "reference_force_MN":p["reference_force_MN"],
-        "lba_num_modes":p["lba_num_modes"]}
+        "lba_num_modes":p["lba_num_modes"],
+        "boundary_conditions":p["boundary_conditions"],
+        "end_sections":stats["end_sections"]}
     (folder/"case.json").write_text(json.dumps(case,indent=2)+"\n",encoding="utf-8")
     (folder/"mesh.json").write_text(json.dumps(stats,indent=2)+"\n",encoding="utf-8")
     stem="Column_LA_LBA"
