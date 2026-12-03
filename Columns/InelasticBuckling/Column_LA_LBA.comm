@@ -3,7 +3,7 @@
 
 Follows the elastic LA/LBA formulation used in Viento and Verification C03.
 Apoyos puntuales en los nudos centrales de A y B, sin diafragmas;
-anclaje axial y referencia torsional puntuales en x=L/2.
+anclaje axial y referencia torsional en REF_M, x=L/2.
 Unidades: MN-m-s.
 """
 from code_aster.Commands import *
@@ -37,8 +37,8 @@ material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 # ----------------------------------------------------------------------
 # 03 | APOYOS PUNTUALES SIN DIAFRAGMAS EN A, B NI M
 # En REF_A y REF_B (nudos reales del alma, y=z=0): DY=DZ=0.
-# En x=L/2: ANCHOR_M DX=0 para eliminar la traslacion axial rigida.
-# REF_M DRX=0 elimina el giro rigido torsional sin vincular la seccion.
+# En REF_M (x=L/2): DX=0 elimina la traslacion axial rigida y
+# DRX=0 elimina el giro rigido torsional sin vincular la seccion.
 # Las secciones conservan su deformacion de Poisson y su alabeo libres.
 # No se imponen LIAISON_DDL ni LIAISON_SOLIDE.
 # ----------------------------------------------------------------------
@@ -46,8 +46,7 @@ supports=AFFE_CHAR_MECA(MODELE=model,
     DDL_IMPO=(
         _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
-        _F(GROUP_NO="REF_M",DRX=0.),
-        _F(GROUP_NO="ANCHOR_M",DX=0.),
+        _F(GROUP_NO="REF_M",DX=0.,DRX=0.),
     ))
 # ----------------------------------------------------------------------
 # 04 | CARGAS LINEALES DE COMPRESION SOBRE LOS BORDES SEG3
