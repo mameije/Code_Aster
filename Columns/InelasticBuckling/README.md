@@ -1,8 +1,9 @@
 # Axial compression and linear buckling of an idealized HEB 200 column
 
-This example performs **only linear elastic axial compression (LA)** and
-**linearized bifurcation analysis (LBA)**. All physical loading is axial;
-no other analysis or loading fixture is configured by this driver.
+This document describes **linear elastic axial compression (LA)** and
+**linearized bifurcation analysis (LBA)**. The mechanical loading of
+this analysis is exclusively axial. The solver commands are kept in
+the dedicated `Column_LA_LBA.comm` file.
 
 ## Structure and mesh
 
@@ -104,18 +105,47 @@ not guaranteed eigenvalues for the deformable end-plated shell model.
 Identify each numerical mode from its eigenvector before comparing it
 with a reference solution.
 
-## Parameters and meshes
+## Parameters and automatic mesh sizes
 
-All inputs for this analysis are contained in **`parameters.json`**.
-The mesh uses `axial_elements=[10,20,40,80]` and four
-transverse elements per flange and in the web.
+Geometric, material, loading and mesh inputs are configured in
+`parameters.json`. One **target element side length**, in metres,
+determines *all* subdivisions for each mesh. The initial values are:
 
-| Mesh | Longitudinal QUAD9 | End-plate QUAD9 | Total QUAD9 |
-| --- | ---: | ---: | ---: |
-| M01 | 120 | 32 | 152 |
-| M02 | 240 | 32 | 272 |
-| M03 | 480 | 32 | 512 |
-| M04 | 960 | 32 | 992 |
+```json
+"mesh": {
+  "element_sizes_m": [0.2, 0.1, 0.05, 0.025]
+}
+```
+
+For each selected target size \(\ell_e\), the generator computes:
+
+\[
+\begin{array}{rl}
+n_x&=\max\left(2,\left\lceil\dfrac{L}{\ell_e}\right\rceil\right)\\[6pt]
+n_y&=\max\left(2,\left\lceil\dfrac{b}{\ell_e}\right\rceil\right)\\[6pt]
+n_z&=\max\left(2,\left\lceil\dfrac{h-t_f}{\ell_e}\right\rceil\right)
+\end{array}
+\]
+
+Here \(n_x\) is the longitudinal subdivision count, \(n_y\) the
+subdivision count **across each flange width**, and \(n_z\) the count
+**over the web height**. The same \(n_y\) and \(n_z\) define the
+rectangular QUAD9 mesh of *both transverse end plates*. Nodes on the
+common flange/web/end-plate intersections are shared. The minimum of
+two QUAD9 per direction is intentional. Each actual element side
+length is less than or equal to the requested target size.
+
+| Model | Target size (m) | \(n_x\) | \(n_y\) | \(n_z\) | Longitudinal QUAD9 | Two end plates | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M01 | 0.200 | 13 | 2 | 2 | 78 | 8 | 86 |
+| M02 | 0.100 | 26 | 2 | 2 | 156 | 8 | 164 |
+| M03 | 0.050 | 51 | 4 | 4 | 612 | 32 | 644 |
+| M04 | 0.025 | 102 | 8 | 8 | 2448 | 128 | 2576 |
+
+The generator records the **target size, actual subdivision counts,
+and actual element dimensions** in the corresponding `mesh.json`.
+These are **new mesh definitions**: the labels M01–M04 should not be
+treated as identical to meshes from earlier revisions.
 
 The number of requested buckling modes is `lba_num_modes=12`.
 The resources are configured with `ncpus=1` and `mpi_nbcpu=4`.
@@ -125,14 +155,14 @@ The resources are configured with `ncpus=1` and `mpi_nbcpu=4`.
 Run from `Columns/InelasticBuckling/`:
 
 ```bash
-# Generate M02 inputs without running the solver
-python3 run.py --mesh-index 2 --prepare-only
+# Generate M03 inputs without starting Code_Aster
+python3 run.py --stage lba --mesh-index 3 --prepare-only
 
-# Run M02 compression and linear buckling
-python3 run.py --mesh-index 2
+# Run M03 axial compression and LBA
+python3 run.py --stage lba --mesh-index 3
 
-# Run every configured mesh density
-python3 run.py
+# Run all configured LA/LBA mesh sizes
+python3 run.py --stage lba
 ```
 
 Results are written exclusively to `results/lba/Mxx/`.
