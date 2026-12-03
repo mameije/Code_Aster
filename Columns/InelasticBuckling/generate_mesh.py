@@ -61,6 +61,41 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     if ref_a not in end_a or ref_b not in end_b:
         raise RuntimeError("No active centroidal web reference nodes at the ends")
 
+    # Pesos de area de cada borde para el acoplamiento axial medio.
+    # Cuadratura de Simpson en las lineas de alas y alma: sin duplicar
+    # los nodos compartidos en las uniones.
+    coords_by_name={name:(x,y,z) for name,x,y,z in coords}
+    end_sections={}
+    for end_name,x_ref,ref in (("A",0.0,ref_a),("B",length_m,ref_b)):
+        tributary={}
+        for kind,parts,thickness in (
+            ("flange_top",ny,tf),("web",nz,tw),("flange_bottom",ny,tf)):
+            step=(b if kind!="web" else 2*zf)/parts
+            for j in range(2*parts+1):
+                if kind=="web":
+                    y,z=0.0,-zf+2*zf*j/(2*parts)
+                else:
+                    y=-b/2+b*j/(2*parts)
+                    z=zf if kind=="flange_top" else -zf
+                name=node(x_ref,y,z)
+                coef=1 if j in (0,2*parts) else (4 if j%2 else 2)
+                tributary[name]=tributary.get(name,0.0)+thickness*step*coef/6
+        total=math.fsum(tributary.values())
+        target=2*b*tf+2*zf*tw
+        if abs(total-target)>1e-12*target:
+            raise RuntimeError("La ponderacion de area de extremo no coincide con la seccion")
+        if set(tributary)!=(end_a if end_name=="A" else end_b):
+            raise RuntimeError("Inconsistencia de nodos en el borde extremo")
+        end_sections[end_name]={
+            "reference_node":ref,
+            "nodes":[{
+                "name":name,
+                "y_m":coords_by_name[name][1],
+                "z_m":coords_by_name[name][2],
+                "weight":tributary[name]/total
+            } for name in sorted(tributary,key=lambda n:int(n[1:]))],
+        }
+
     groups_ma={group:[eid for eid,(part,_) in elements.items() if part==group]
                for group in ("FLANGE_TOP","WEB","FLANGE_BOTTOM")}
     groups_ma["SHELL"]=list(elements)
@@ -94,4 +129,5 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "web_height_elements":nz,"end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
-        "note":"Fillets omitted; rigid end diaphragms specified in the comm file"}
+        "end_sections":end_sections,
+        "note":"End sections are rigid in plane; axial warping is configurable"}
