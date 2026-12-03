@@ -70,12 +70,6 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     if len(mid_nodes)!=2*(2*ny+1)+(2*nz+1)-2:
         raise RuntimeError("Seccion central incompleta en x=L/2")
 
-    # Anclaje axial puntual en la seccion media, distinto de REF_M.
-    # No modifica la libertad de alabeo del resto de los nodos.
-    anchor_m=node(length_m/2,0.0,zf/nz)
-    if anchor_m==ref_m or anchor_m not in mid_nodes:
-        raise RuntimeError("ANCHOR_M debe estar en x=L/2 y ser distinto de REF_M")
-
     # Bordes extremos SEG3: un segmento por arista de QUAD9.
     # Los nodos de extremo son los mismos de las superficies COQUE_3D.
     segments={}
@@ -117,8 +111,7 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
         "MID_SECTION":sorted(mid_nodes,key=lambda s:int(s[1:])),
-        "REF_A":[ref_a],"REF_B":[ref_b],"REF_M":[ref_m],
-        "ANCHOR_M":[anchor_m]}
+        "REF_A":[ref_a],"REF_B":[ref_b],"REF_M":[ref_m]}
     def group_write(stream,keyword,name,ids):
         stream.write(f"{keyword} NOM={name}\n")
         for i in range(0,len(ids),8):
@@ -150,7 +143,6 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "web_height_elements":nz,"end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
         "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
-        "anchor_m":anchor_m,"anchor_m_xyz":[length_m/2,0.0,zf/nz],
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"SEG3 edge loads; in-plane end and midspan constraints; free axial warping by default"}
+        "note":"LA/LBA: SEG3 axial edge loads; point supports REF_A/REF_B and REF_M (DX,DRX), no diaphragms. Torsion test uses diaphragm coupling."}
