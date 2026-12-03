@@ -50,13 +50,13 @@ The transverse end plates do not receive direct `FORCE_ARETE` loads.
 
 For the three-plate idealization:
 
-\[
+$
 \begin{array}{rl}
 A&=2bt_f+(h-t_f)t_w\\[4pt]
 q_{\mathrm{flange}}&=\dfrac{P_{\mathrm{ref}}t_f}{A}\\[4pt]
 q_{\mathrm{web}}&=\dfrac{P_{\mathrm{ref}}t_w}{A}
 \end{array}
-\]
+$
 
 The edge-traction groups are `TOP_FLANGE_A/B`, `WEB_EDGE_A/B`, and
 `BOTTOM_FLANGE_A/B`. Each A group receives positive `FX`, and each
@@ -85,19 +85,19 @@ and intersections.
 The idealized three-plate section, with `h_w=h-t_f` and
 `z_f=h_w/2`, has
 
-\[
+$
 \begin{array}{rl}
 A_s&=2bt_f+h_wt_w\\[6pt]
 I_{y,s}&=2\left(bt_fz_f^2+\dfrac{bt_f^3}{12}\right)+\dfrac{t_wh_w^3}{12}\\[8pt]
 I_{z,s}&=\dfrac{2t_fb^3}{12}+\dfrac{h_wt_w^3}{12}
 \end{array}
-\]
+$
 
 The Euler comparison loads for pinned ends are
 
-\[
+$
 P_{E,i}=\frac{\pi^2EI_{i,s}}{L^2}.
-\]
+$
 
 Their initial values are **6.15918 MN** (weak-axis bending) and
 **17.29717 MN** (strong-axis bending). They are analytical benchmarks,
@@ -117,25 +117,25 @@ determines *all* subdivisions for each mesh. The initial values are:
 }
 ```
 
-For each selected target size \(\ell_e\), the generator computes:
+For each selected target size $\ell_e$, the generator computes:
 
-\[
+$
 \begin{array}{rl}
 n_x&=\max\left(2,\left\lceil\dfrac{L}{\ell_e}\right\rceil\right)\\[6pt]
 n_y&=\max\left(2,\left\lceil\dfrac{b}{\ell_e}\right\rceil\right)\\[6pt]
 n_z&=\max\left(2,\left\lceil\dfrac{h-t_f}{\ell_e}\right\rceil\right)
 \end{array}
-\]
+$
 
-Here \(n_x\) is the longitudinal subdivision count, \(n_y\) the
-subdivision count **across each flange width**, and \(n_z\) the count
-**over the web height**. The same \(n_y\) and \(n_z\) define the
+Here $n_x$ is the longitudinal subdivision count, $n_y$ the
+subdivision count **across each flange width**, and $n_z$ the count
+**over the web height**. The same $n_y$ and $n_z$ define the
 rectangular QUAD9 mesh of *both transverse end plates*. Nodes on the
 common flange/web/end-plate intersections are shared. The minimum of
 two QUAD9 per direction is intentional. Each actual element side
 length is less than or equal to the requested target size.
 
-| Model | Target size (m) | \(n_x\) | \(n_y\) | \(n_z\) | Longitudinal QUAD9 | Two end plates | Total |
+| Model | Target size (m) | $n_x$ | $n_y$ | $n_z$ | Longitudinal QUAD9 | Two end plates | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | M01 | 0.200 | 13 | 2 | 2 | 78 | 8 | 86 |
 | M02 | 0.100 | 26 | 2 | 2 | 156 | 8 | 164 |
