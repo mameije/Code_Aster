@@ -3,7 +3,7 @@
 
 Follows the elastic LA/LBA formulation used in Viento and Verification C03.
 Tres superficies longitudinales conectadas. Nodo central A fijo en
-traslacion; bordes de las dos alas en A con DZ=0; nodo central B DY=DZ=0.
+traslacion; alas DZ=0 y alma DY=0 en A y B. REF_B: DY=DZ=0.
 La seccion central queda libre de restricciones.
 Unidades: MN-m-s.
 """
@@ -38,18 +38,21 @@ material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
 # ----------------------------------------------------------------------
 # 03 | RESTRICCIONES NODALES EN A Y B
 # REF_A (x=0, y=z=0): DX=DY=DZ=0.
-# FLANGES_A (ambos bordes de ala de A): DZ=0 en todos sus nodos.
 # REF_B (x=L, y=z=0): DY=DZ=0.
+# FLANGES_A y FLANGES_B: DZ=0 en cada borde de ambas alas.
+# WEB_A y WEB_B: DY=0 en cada borde del alma, excepto los
+# nudos centrales REF_A/REF_B (ya tienen DY=0 por separado).
 # La seccion x=L/2 no recibe ninguna condicion de borde.
-# La restriccion DZ de los bordes de ala A impide el giro rigido
-# alrededor de X, sin imponer un giro o desplazamiento a toda la
-# seccion transversal. No hay acoplamientos cinematicos multipunto.
+# No hay acoplamientos cinematicos multipunto.
 # ----------------------------------------------------------------------
 supports=AFFE_CHAR_MECA(MODELE=model,
     DDL_IMPO=(
         _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.),
         _F(GROUP_NO="FLANGES_A",DZ=0.),
+        _F(GROUP_NO="WEB_A",DY=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
+        _F(GROUP_NO="FLANGES_B",DZ=0.),
+        _F(GROUP_NO="WEB_B",DY=0.),
     ))
 # ----------------------------------------------------------------------
 # 04 | CARGAS AXIALES EN LOS BORDES DE LAS PLACAS EN A/B
