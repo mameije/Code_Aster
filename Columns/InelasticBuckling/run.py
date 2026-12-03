@@ -3,18 +3,21 @@
 
 Examples:
   python3 run.py --stage lba --mesh-index 3
-  python3 run.py --stage gna --mesh-index 3
+  python3 run.py --stage riks --mesh-index 3
   python3 run.py --stage torsion --mesh-index 3
-  python3 run.py --stage gna --mesh-index 3 --prepare-only
+  python3 run.py --stage imperfection --mesh-index 3 --prepare-only
 
-LA/LBA, GNA-Riks and torsion retain independent .comm files and results.
-Future inelastic analyses can be added as independent stages.
+LA/LBA, modal imperfections, Riks and torsion retain independent .comm files.
+Riks supports both elastic and elastoplastic constitutive laws.
 """
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,10 +36,16 @@ STAGES = {
         "expected_csv": "Column_LBA_modes.csv",
         "end_plates": True,
     },
-    "gna": {
-        "stem": "Column_GNA_Riks",
-        "med_files": ("Column_GNA_Riks.med",),
-        "expected_csv": "Column_GNA_Riks_trajectory.csv",
+    "imperfection": {
+        "stem": "Column_Imperfection",
+        "med_files": (),
+        "expected_csv": "Column_Imperfection.json",
+        "end_plates": True,
+    },
+    "riks": {
+        "stem": "Column_Riks",
+        "med_files": ("Column_Riks.med",),
+        "expected_csv": "Column_Riks_trajectory.csv",
         "end_plates": True,
     },
     "torsion": {
@@ -74,7 +83,7 @@ def read_parameters(stage: str) -> dict:
         if type(p["resources"][key]) is not int or p["resources"][key] < 1:
             raise ValueError("Invalid resource: " + key)
 
-    if stage in ("lba", "gna"):
+    if stage in ("lba", "imperfection", "riks"):
         ratio = float(g["end_plate_thickness_ratio_to_web"])
         if not 0. < ratio < math.inf:
             raise ValueError("End-plate thickness ratio must be positive")
@@ -84,7 +93,13 @@ def read_parameters(stage: str) -> dict:
             if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
                 raise ValueError("lba_num_modes must be a positive integer")
         else:
-            check_riks_parameters(p["riks"])
+            check_imperfection_parameters(p)
+            if stage == "imperfection":
+                if p["imperfection"]["amplitude_over_L"] == 0.:
+                    raise ValueError("A nonzero delta0/L is required for --stage imperfection")
+            else:
+                check_riks_parameters(p["riks"])
+                check_material_parameters(p["riks"], material)
     elif stage == "torsion":
         if not 0. < float(p["torsion_test"]["torque_MNm"]) < math.inf:
             raise ValueError("Torsional moment must be positive")
@@ -93,8 +108,34 @@ def read_parameters(stage: str) -> dict:
     return p
 
 
+def check_imperfection_parameters(p: dict) -> None:
+    """Validate a signed modal amplitude and selected positive LBA index."""
+    imp = p["imperfection"]
+    mode, alpha = imp["mode_positive"], imp["amplitude_over_L"]
+    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
+        raise ValueError("lba_num_modes must be a positive integer")
+    if type(mode) is not int or not 1 <= mode <= p["lba_num_modes"]:
+        raise ValueError("imperfection.mode_positive must select a requested positive mode")
+    if type(alpha) not in (int, float) or not math.isfinite(alpha):
+        raise ValueError("imperfection.amplitude_over_L must be a finite signed number")
+
+
+def check_material_parameters(r: dict, material: dict) -> None:
+    """Validate only the selected nonlinear constitutive law."""
+    model = r.get("material_model")
+    if model not in ("ELASTIC", "ELASTOPLASTIC"):
+        raise ValueError("riks.material_model must be ELASTIC or ELASTOPLASTIC")
+    if model == "ELASTOPLASTIC":
+        sy, hardening = material["yield_stress_MN_m2"], material["hardening_tangent_MN_m2"]
+        e = float(material["E_MN_m2"])
+        if type(sy) not in (int, float) or not 0. < sy < math.inf:
+            raise ValueError("Yield stress must be finite and positive")
+        if type(hardening) not in (int, float) or not 0. <= hardening < e:
+            raise ValueError("Hardening tangent must be finite and within [0,E)")
+
+
 def check_riks_parameters(r: dict) -> None:
-    """Check the GNA continuation settings before launching Code_Aster."""
+    """Check the Riks continuation settings before launching Code_Aster."""
     if r.get("step_mode") not in ("AUTO", "FIXED"):
         raise ValueError("riks.step_mode must be AUTO or FIXED")
     positive = (
@@ -161,7 +202,7 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
         "flange_thickness_m": float(g["flange_thickness_m"]),
         "web_thickness_m": float(g["web_thickness_m"]),
     }
-    if stage in ("lba", "gna"):
+    if stage in ("lba", "imperfection", "riks"):
         case.update(euler_references(p))
         case.update(
             end_plate_thickness_m=end_plate_thickness,
@@ -169,8 +210,18 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
         )
         if stage == "lba":
             case["lba_num_modes"] = p["lba_num_modes"]
-        else:
-            case["riks"] = p["riks"]
+        elif stage == "riks":
+            case.update(
+                riks=p["riks"],
+                material_model=p["riks"]["material_model"],
+                mode_positive=p["imperfection"]["mode_positive"],
+                amplitude_over_L=float(p["imperfection"]["amplitude_over_L"]),
+            )
+            if p["riks"]["material_model"] == "ELASTOPLASTIC":
+                case.update(
+                    yield_stress_MN_m2=float(material["yield_stress_MN_m2"]),
+                    hardening_tangent_MN_m2=float(material["hardening_tangent_MN_m2"]),
+                )
     elif stage == "torsion":
         b, h, tf, tw = (float(g[key]) for key in (
             "width_m", "height_m", "flange_thickness_m", "web_thickness_m"))
