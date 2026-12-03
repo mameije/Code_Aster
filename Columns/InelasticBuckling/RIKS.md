@@ -60,7 +60,7 @@ In the adopted model, the limit of proportionality and the onset of plastic flow
 The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 (compression has the symmetric response under J2 plasticity):
 
-$
+$$
 \varepsilon(\sigma)=
 \begin{cases}
 \sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
@@ -68,16 +68,16 @@ $
 \left((\sigma-\sigma_p)/\sigma_p\right)^n,
 &\sigma>\sigma_p.
 \end{cases}
-$
+$$
 
 Its uniaxial tangent on the plastic branch is
 
-$
+$$
 E_t(\sigma)=
 \frac{E}{
 1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
 }.
-$
+$$
 
 For $n>1$, the tangent approaches $E$ continuously when
 $\sigma\to\sigma_p^+$. With $n=3$, the ideal monotonic
@@ -105,10 +105,10 @@ The `proof_stress` is defined by a 0.2% offset plastic strain;
 `proportional_limit_MN_m2` is the end of linear proportionality. They need
 not be the same. The driver calculates `A_PUIS` analytically:
 
-$
+$$
 a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
-$
+$$
 
 For the initial example, $E=200000$ MN/m²,
 $\sigma_p=200$ MN/m², $\sigma_{\mathrm{proof}}=235$ MN/m²,
@@ -154,7 +154,7 @@ For LBA mode `k`, let the translational nodal displacements be
 `u_i^(k)=(ux_i,uy_i,uz_i)`. The modal amplitude is arbitrary. The
 imperfection stage therefore computes:
 
-$
+$$
 \begin{array}{rl}
 u_{\max}^{(k)}
  &=\max_i\sqrt{u_{x,i}^{(k)2}+u_{y,i}^{(k)2}+u_{z,i}^{(k)2}}\\[8pt]
@@ -162,15 +162,15 @@ c&=\dfrac{\alpha L}{u_{\max}^{(k)}}\\[8pt]
 \mathbf{x}_i^{\mathrm{imp}}
  &=\mathbf{x}_i+c\mathbf{u}_i^{(k)}
 \end{array}
-$
+$$
 
 with signed $\alpha=\delta_0/L$. It then measures the actual
 nodal coordinate changes and **requires**:
 
-$
+$$
 \max_i\|\mathbf{x}_i^{\mathrm{imp}}-\mathbf{x}_i\|
 =|\alpha|L
-$
+$$
 
 to within numerical tolerance. The norm uses *all shell nodes*, including
 the physical end plates, and all three translational components.
@@ -222,10 +222,10 @@ The separate `pivot_tracking.py` processor reads the finished
 successful factorization to an archived trajectory step. It determines
 the Lagrange multiplier DOF baseline directly from the solver log:
 
-$
+$$
 n_{-}^{\mathrm{physical}}=
 n_{-}^{\mathrm{MUMPS}}-n_{\mathrm{Lagrange}}.
-$
+$$
 
 This formula requires a **real symmetric tangent and independent
 double-Lagrange constraints**. Its parallel MUMPS global-pivot behavior
