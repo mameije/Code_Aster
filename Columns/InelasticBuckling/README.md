@@ -154,6 +154,17 @@ The resources are configured with `ncpus=1` and `mpi_nbcpu=4`.
 
 Run from `Columns/InelasticBuckling/`:
 
+Before a nonlinear run, validate the actual QUAD9 topology and the
+pilot node groups (as in Verification C03):
+
+```bash
+python3 check_mesh.py
+```
+
+The check excludes the ninth (center) QUAD9 node from `PILOT_NODES`,
+which uses `DX,DY,DZ` for Code_Aster `LONG_ARC`.
+
+
 ```bash
 # Generate M03 inputs without starting Code_Aster
 python3 run.py --stage lba --mesh-index 3 --prepare-only

@@ -161,21 +161,35 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
     }
     groups_ma["SHELL"] = list(elements)
     groups_ma.update(edge_groups)
-    # Midspan center of the longitudinal web: monitored for weak-axis
-    # global flexure. This is an existing QUAD9 node for any nx/nz.
-    mid_web = node(length_m / 2., 0., 0.)
-    active_nodes = {
+    # COQUE_3D/QUAD9 central nodes have no DX/DY/DZ degrees of freedom.
+    # LONG_ARC must therefore use only the eight perimeter nodes of
+    # each QUAD9, never its ninth (central) interpolation node.
+    # A node shared by multiple elements is included just once.
+    translational_nodes = {
         nodal_name for _, connectivity in elements.values()
-        for nodal_name in connectivity
+        for nodal_name in connectivity[:8]
     }
-    if mid_web not in active_nodes:
-        raise RuntimeError("Midspan web center is not a connected QUAD9 node")
+    center_only_nodes = {
+        connectivity[8] for _, connectivity in elements.values()
+    } - translational_nodes
+    pilot_nodes = [
+        name for name, _, _, _ in coords if name in translational_nodes
+    ]
+    if not pilot_nodes or any(name in center_only_nodes for name in pilot_nodes):
+        raise RuntimeError("LONG_ARC pilot group contains non-translational nodes")
+
+    # Read-only global transverse displacement monitor for weak-axis flexure.
+    mid_web = node(length_m / 2., 0., 0.)
+    if mid_web not in translational_nodes:
+        raise RuntimeError("Midspan web center has no COQUE_3D translational DOFs")
+    if ref_a not in translational_nodes or ref_b not in translational_nodes:
+        raise RuntimeError("The axial monitoring nodes must carry translations")
     groups_no = {
         "REF_A": [ref_a],
         "REF_B": [ref_b],
         "MID_WEB": [mid_web],
-        # Arc-length pilot DOFs only; no additional supports.
-        "PILOT_NODES": [name for name, _, _, _ in coords],
+        # Pilotage selects the available translations; it adds no restraint.
+        "PILOT_NODES": pilot_nodes,
     }
 
     def write_group(stream, keyword, name, ids):
@@ -226,6 +240,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
         "ref_b": ref_b,
         "mid_web": mid_web,
         "mid_web_coordinates_m": [length_m / 2., 0., 0.],
+        "pilot_nodes_with_translations": len(pilot_nodes),
+        "quad9_center_only_nodes_excluded": len(center_only_nodes),
         "sections": sections,
         "topology": "Conforming QUAD9 longitudinal plates and optional end plates",
         "note": "Three longitudinal I-section surfaces; optional conforming transverse end plates.",
