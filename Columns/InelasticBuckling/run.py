@@ -26,7 +26,7 @@ def read_parameters()->dict:
                 "web_thickness_m","length_m"):
         if not 0<float(g[key])<math.inf:
             raise ValueError("Invalid geometry parameter: "+key)
-    if g["end_conditions"]!="pinned-pinned with in-plane rigid end and midspan sections":
+    if g["end_conditions"]!="nodal supports at ends without diaphragms":
         raise ValueError("Unexpected support idealization")
     bc=p.get("boundary_conditions",{})
     for key in ("restrain_warping_at_a","restrain_warping_at_b"):
