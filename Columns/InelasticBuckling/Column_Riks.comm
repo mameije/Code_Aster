@@ -167,7 +167,10 @@ result = STAT_NON_LINE(
     **extra,
 )
 
-# Read the load factor and a physical axial displacement at REF_B.
+# Track the entire converged Riks path:
+#  - longitudinal shortening from REF_B displacement UX,
+#  - horizontal midspan deflection UY at (L/2,0,0),
+#  - nominal arc continuation parameter and the load multiplier.
 # All MPI ranks participate in Aster; only rank zero writes the CSV.
 access = result.getAccessParameters(False)
 eta_function = RECU_FONCTION(RESULTAT=result,
@@ -185,6 +188,14 @@ ux_by_inst = {
     round(float(row["INST"]), 12): float(row["DX"])
     for row in table_b.EXTR_TABLE() if row.get("INST") is not None
 }
+table_mid = POST_RELEVE_T(ACTION=_F(
+    INTITULE="MID_WEB_HORIZONTAL", OPERATION="EXTRACTION", RESULTAT=result,
+    NOM_CHAM="DEPL", NOM_CMP=("DY",),
+    GROUP_NO="MID_WEB", TOUT_ORDRE="OUI"))
+uy_mid_by_inst = {
+    round(float(row["INST"]), 12): float(row["DY"])
+    for row in table_mid.EXTR_TABLE() if row.get("INST") is not None
+}
 if MPI.COMM_WORLD.Get_rank() == 0:
     rows = []
     previous_arc = 0.
@@ -192,14 +203,17 @@ if MPI.COMM_WORLD.Get_rank() == 0:
         instant = float(instant)
         key = round(instant, 12)
         eta = eta_by_inst.get(key, 0. if abs(instant) < 1.e-12 else None)
-        if eta is None or key not in ux_by_inst:
-            raise RuntimeError("Missing load factor or REF_B displacement")
+        if eta is None or key not in ux_by_inst or key not in uy_mid_by_inst:
+            raise RuntimeError("Missing load factor or monitored nodal displacement")
         arc = instant / scale
         ux = ux_by_inst[key]
+        uy_mid = uy_mid_by_inst[key]
+        length = float(p["length_m"])
         shortening = -ux
         rows.append((
             int(order), instant, arc-previous_arc, arc, eta, eta*P_ref,
-            ux, shortening, shortening/float(p["length_m"]),
+            ux, shortening, shortening/length,
+            uy_mid, uy_mid/length,
         ))
         previous_arc = arc
     with (root / "Column_Riks_trajectory.csv").open(
@@ -209,6 +223,7 @@ if MPI.COMM_WORLD.Get_rank() == 0:
             "step_order", "pseudo_time", "arc_increment_m",
             "arc_length_m", "LPF", "P_MN", "ux_ref_b_m",
             "shortening_m", "shortening_over_L",
+            "uy_mid_m", "uy_mid_over_L",
         ))
         writer.writerows(rows)
 IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
