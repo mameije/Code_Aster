@@ -117,12 +117,20 @@ load=AFFE_CHAR_MECA(MODELE=model,FORCE_ARETE=(
 # Elastic prebuckling state supplies stresses to the geometric stiffness.
 la=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
     EXCIT=(_F(CHARGE=supports),_F(CHARGE=load)))
-# Exportar desplazamientos y tensiones LA para comprobar la precompresion.
-# CARA_ELEM conserva la localizacion de subpuntos a traves del espesor.
-IMPR_RESU(FORMAT="MED",UNITE=80,RESU=(
-    _F(RESULTAT=la,NOM_CHAM="DEPL"),
-    _F(RESULTAT=la,NOM_CHAM="SIEF_ELGA",CARA_ELEM=section),
-))
+# Exportar tensiones LA con el procedimiento COQUE_3D/QUAD9 de Viento.
+# SIEF_ELGA no se imprime directamente en MED: SP_SHELL/QU9 no es soportado.
+# SIGM_ELNO es extrapolado y solo se utiliza para visualizacion.
+la=CALC_CHAMP(reuse=la,RESULTAT=la,CONTRAINTE=('SIGM_ELNO',))
+IMPR_RESU(FORMAT='MED',PROC0='OUI',UNITE=80,
+    RESU=_F(RESULTAT=la,NOM_CHAM='DEPL'))
+for nivel in ('INF','MOY','SUP'):
+    la_nivel=POST_CHAMP(RESULTAT=la,
+        EXTR_COQUE=_F(NOM_CHAM='SIGM_ELNO',
+                      NUME_COUCHE=1,NIVE_COUCHE=nivel))
+    IMPR_RESU(FORMAT='MED',PROC0='OUI',UNITE=80,
+        RESU=_F(RESULTAT=la_nivel,NOM_CHAM='SIGM_ELNO',
+                NOM_CHAM_MED='LA_'+nivel+'_SIGM'))
+    DETRUIRE(NOM=la_nivel)
 pre_stress=CREA_CHAMP(TYPE_CHAM="ELGA_SIEF_R",OPERATION="EXTR",
     RESULTAT=la,NOM_CHAM="SIEF_ELGA",NUME_ORDRE=1)
 ke0=CALC_MATR_ELEM(OPTION="RIGI_MECA",MODELE=model,
