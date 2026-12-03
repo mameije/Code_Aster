@@ -175,3 +175,13 @@ The changed end-plate and support model must be executed and verified
 with Code_Aster. Inspect end-plate connectivity, the LA stress
 distribution, possible local end modes, and the first global buckling
 eigenvectors. No Code_Aster result is asserted by this document.
+
+## Related nonlinear stage
+
+The unified `run.py` launcher also provides a separate
+`--stage riks` analysis. See [RIKS.md](RIKS.md) for the selectable
+`ELASTIC`, `BILINEAR`, and `SMOOTH` steel laws; the
+normalized positive-LBA-mode imperfection; and the full nonlinear
+trajectory with axial shortening, arc-length parameter, and midspan
+horizontal displacement. The LA/LBA boundary conditions and its
+`Column_LA_LBA.comm` script remain independent.
