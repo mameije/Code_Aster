@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Small Verification-style LA/LBA launcher for the HEB 200 shell column.
+"""Ejemplo HEB 200 de Code_Aster: pandeo LBA y torsion elastica.
 
   python3 run.py --stage lba --mesh-index 1
-  python3 run.py --stage lba --mesh-index 1 --prepare-only
-  python3 run.py --stage lba      # all four meshes
+  python3 run.py --stage torsion --mesh-index 2
+  python3 run.py --stage torsion --mesh-index 2 --prepare-only
 """
 from __future__ import annotations
 import argparse
@@ -44,6 +44,9 @@ def read_parameters()->dict:
         raise ValueError("lba_num_modes must be a positive integer")
     if not 0<float(p["reference_force_MN"])<math.inf:
         raise ValueError("Invalid reference force")
+    torque=p.get("torsion_test",{}).get("torque_MNm")
+    if torque is None or not (0<float(torque)<math.inf):
+        raise ValueError("torsion_test.torque_MNm debe ser positivo y finito")
     for key in ("ncpus","mpi_nbcpu","memory_limit_MB","time_limit_s"):
         if type(p["resources"][key]) is not int or p["resources"][key]<1:
             raise ValueError("Invalid resource: "+key)
@@ -69,8 +72,8 @@ def reference(p:dict)->dict:
         "Euler_strong_MN":math.pi**2*e*max(iy,iz)/length**2}
 
 
-def prepare(p:dict,index:int)->Path:
-    folder=ROOT/"results"/"lba"/f"M{index:02d}"
+def prepare(p:dict,index:int,stage:str)->Path:
+    folder=ROOT/"results"/stage/f"M{index:02d}"
     if folder.is_symlink():
         raise RuntimeError("Refusing to replace a result symlink")
     if folder.exists():
@@ -90,11 +93,20 @@ def prepare(p:dict,index:int)->Path:
         "lba_num_modes":p["lba_num_modes"],
         "boundary_conditions":p["boundary_conditions"],
         "sections":stats["sections"]}
+    if stage=="torsion":
+        b,h,tf,tw=(float(g[k]) for k in
+            ("width_m","height_m","flange_thickness_m","web_thickness_m"))
+        G=float(p["material"]["E_MN_m2"])/(2.*(1.+float(p["material"]["nu"])))
+        J=(2.*b*tf**3+(h-tf)*tw**3)/3.
+        case.update(torque_MNm=float(p["torsion_test"]["torque_MNm"]),
+                    G_MN_m2=G,J_SV_thin_m4=J)
     (folder/"case.json").write_text(json.dumps(case,indent=2)+"\n",encoding="utf-8")
     (folder/"mesh.json").write_text(json.dumps(stats,indent=2)+"\n",encoding="utf-8")
-    stem="Column_LA_LBA"
+    stem="Column_TORSION" if stage=="torsion" else "Column_LA_LBA"
     shutil.copy2(ROOT/(stem+".comm"),folder/(stem+".comm"))
     res=p["resources"]
+    med_files=("F rmed Column_TORSION.med R 80\n" if stage=="torsion" else
+               "F rmed Column_LA.med R 80\nF rmed Column_LBA.med R 81\n")
     export=(
         f"P time_limit {res['time_limit_s']}\n"
         f"P memory_limit {res['memory_limit_MB']}\n"
@@ -102,32 +114,33 @@ def prepare(p:dict,index:int)->Path:
         f"P mpi_nbcpu {res['mpi_nbcpu']}\n"
         f"F comm {stem}.comm D 1\n"
         f"F mess {stem}.mess R 6\n"
-        "F rmed Column_LA.med R 80\n"
-        "F rmed Column_LBA.med R 81\n")
+        f"{med_files}")
     (folder/(stem+".export")).write_text(export,encoding="utf-8")
     print(f"PREPARED: M{index:02d} | {stats['num_elements']} QUAD9 | "
           f"{stats['num_nodes']} nodes | {folder}",flush=True)
     return folder
 
 
-def execute(folder:Path,solver:str)->None:
+def execute(folder:Path,solver:str,stage:str)->None:
     cmd=shutil.which(solver) or (solver if Path(solver).is_file() else None)
     if cmd is None:
         raise FileNotFoundError("Code_Aster launcher not found: "+solver)
-    logfile=folder/"Column_LA_LBA.log"
+    stem="Column_TORSION" if stage=="torsion" else "Column_LA_LBA"
+    logfile=folder/(stem+".log")
     with logfile.open("w",encoding="utf-8") as stream:
-        status=subprocess.run([cmd,"Column_LA_LBA.export"],cwd=folder,
+        status=subprocess.run([cmd,stem+".export"],cwd=folder,
             stdout=stream,stderr=subprocess.STDOUT,check=False).returncode
     if status:
         raise RuntimeError(f"Code_Aster returned {status}; inspect {logfile}")
-    if not (folder/"Column_LBA_modes.csv").is_file():
-        raise RuntimeError("Missing numerical LBA CSV; inspect "+str(logfile))
+    expected="Column_TORSION_J.csv" if stage=="torsion" else "Column_LBA_modes.csv"
+    if not (folder/expected).is_file():
+        raise RuntimeError("Falta "+expected+"; revisar "+str(logfile))
     print("SOLVED:",folder,flush=True)
 
 
 def main()->None:
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage",choices=("lba",),default="lba")
+    parser.add_argument("--stage",choices=("lba","torsion"),default="lba")
     parser.add_argument("--mesh-index",type=int,default=None)
     parser.add_argument("--prepare-only",action="store_true")
     parser.add_argument("--aster",default="run_aster")
@@ -140,9 +153,9 @@ def main()->None:
         parser.error("run_aster not found; activate Code_Aster or use --prepare-only")
     indices=range(1,len(counts)+1) if args.mesh_index is None else (args.mesh_index,)
     for index in indices:
-        folder=prepare(p,index)
+        folder=prepare(p,index,args.stage)
         if not args.prepare_only:
-            execute(folder,args.aster)
+            execute(folder,args.aster,args.stage)
 
 
 if __name__=="__main__":

@@ -1,0 +1,154 @@
+# -*- coding: utf-8 -*-
+"""Ensayo estatico de torsion uniforme de seccion abierta HEB 200 idealizada.
+
+Se conserva la malla y las condiciones de borde del ejemplo LA/LBA.
+Dos momentos nodales iguales y opuestos se aplican en REF_A y REF_B.
+Se mide el giro relativo para determinar J equivalente; unidades MN-m-s.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+import csv
+import json
+
+root = Path(__file__).resolve().parent
+p = json.loads((root/"case.json").read_text(encoding="utf-8"))
+E,nu=(float(p[k]) for k in ("E_MN_m2","nu"))
+tf,tw=(float(p[k]) for k in ("flange_thickness_m","web_thickness_m"))
+T=float(p["torque_MNm"])
+G=float(p["G_MN_m2"])
+L=float(p["length_m"])
+J_SV=float(p["J_SV_thin_m4"])
+if not (E>0 and tf>0 and tw>0 and T>0 and G>0 and L>0 and J_SV>0):
+    raise ValueError("Parametros elasticos de torsion invalidos")
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER",UNITE=20,
+    FICHIER=str(root/"shell.mail"),TYPE="ASCII",ACCES="OLD")
+mesh=LIRE_MAILLAGE(FORMAT="ASTER",UNITE=20)
+# Incluir los SEG3 de borde en el modelo (MEBOCQ3 para FORCE_ARETE).
+model=AFFE_MODELE(MAILLAGE=mesh,
+    AFFE=_F(TOUT="OUI",PHENOMENE="MECANIQUE",MODELISATION="COQUE_3D"))
+section=AFFE_CARA_ELEM(MODELE=model,COQUE=(
+    _F(GROUP_MA=("FLANGE_TOP","FLANGE_BOTTOM"),EPAIS=tf,VECTEUR=(1.,0.,0.)),
+    _F(GROUP_MA="WEB",EPAIS=tw,VECTEUR=(1.,0.,0.)),
+))
+steel=DEFI_MATERIAU(ELAS=_F(E=E,NU=nu))
+material=AFFE_MATERIAU(MAILLAGE=mesh,AFFE=_F(TOUT="OUI",MATER=steel))
+
+# ----------------------------------------------------------------------
+# 03 | APOYOS: SECCIONES A, B Y M (X=L/2) RIGIDAS EN PLANO YZ
+# Para cada nodo (y,z) respecto del centro de la seccion:
+#   DY_i = DY_R - z*DRX_R
+#   DZ_i = DZ_R + y*DRX_R
+# DX_i NO se vincula al nodo de referencia por defecto.
+# En este ensayo no se aplica carga axial; los momentos de torsion
+# se aplican a las referencias de los extremos.
+# ----------------------------------------------------------------------
+bc=p["boundary_conditions"]
+sections=p["sections"]
+equations=[]
+
+def relation(terms):
+    """Una ecuacion lineal, con coeficientes en unidades coherentes."""
+    terms=[(name,dof,float(coef)) for name,dof,coef in terms
+           if abs(coef)>1.e-15]
+    if len(terms)<2:
+        raise RuntimeError("Relacion de borde con menos de dos terminos")
+    equations.append(_F(
+        NOEUD=tuple(name for name,dof,coef in terms),
+        DDL=tuple(dof for name,dof,coef in terms),
+        COEF_MULT=tuple(coef for name,dof,coef in terms),
+        COEF_IMPO=0.))
+
+for side in ("A","B","M"):
+    section_data=sections[side]
+    ref=section_data["reference_node"]
+    nodes=section_data["nodes"]
+    if ref not in [item["name"] for item in nodes]:
+        raise RuntimeError("Nodo de referencia ausente en la seccion "+side)
+    for item in nodes:
+        name=item["name"]
+        if name==ref:
+            continue
+        y,z=float(item["y_m"]),float(item["z_m"])
+        relation(((name,"DY",1.),(ref,"DY",-1.),(ref,"DRX",z)))
+        relation(((name,"DZ",1.),(ref,"DZ",-1.),(ref,"DRX",-y)))
+
+    if side in ("A","B") and bc["restrain_warping_at_"+side.lower()]:
+        # Seccion plana en 3D: permite flexion mediante DRY y DRZ.
+        for item in nodes:
+            name=item["name"]
+            if name==ref:
+                continue
+            y,z=float(item["y_m"]),float(item["z_m"])
+            relation(((name,"DX",1.),(ref,"DX",-1.),
+                      (ref,"DRY",-z),(ref,"DRZ",y)))
+
+# REF_A y REF_B: desplazamientos transversales nulos y giro torsional
+# libre en los extremos. REF_M en x=L/2: DRX=0 para establecer la
+# referencia de giro torsional en la seccion central (sin fijar DY/DZ).
+# ANCHOR_M en x=L/2 es el UNICO nodo con DX=0 y suprime
+# la traslacion axial rigida sin impedir el alabeo de la seccion media.
+# Ningun vinculo axial medio se impone: alabeo libre en A, B y M por defecto.
+# NOTA: la seccion M es rigida en su plano, lo que puede afectar modos locales.
+supports=AFFE_CHAR_MECA(MODELE=model,
+    LIAISON_DDL=tuple(equations),
+    DDL_IMPO=(
+        _F(GROUP_NO="REF_A",DY=0.,DZ=0.),
+        _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
+        _F(GROUP_NO="REF_M",DRX=0.),
+        _F(GROUP_NO="ANCHOR_M",DX=0.),
+    ))
+# ----------------------------------------------------------------------
+# 04 | TORQUES OPUESTOS EN LOS NODOS DE REFERENCIA DE LOS EXTREMOS
+# REF_A y REF_B son nodos fisicos vinculados cinematicamente en el
+# plano YZ a sus secciones. El momento MX es conjugado a DRX.
+# El giro en x=L/2 sigue siendo nulo por la condicion original.
+# ----------------------------------------------------------------------
+torsion=AFFE_CHAR_MECA(MODELE=model,FORCE_NODALE=(
+    _F(GROUP_NO="REF_A",MX=+T),
+    _F(GROUP_NO="REF_B",MX=-T),
+))
+resu=MECA_STATIQUE(MODELE=model,CHAM_MATER=material,CARA_ELEM=section,
+    EXCIT=(_F(CHARGE=supports),_F(CHARGE=torsion)))
+
+# Se mide DRX directamente en cada referencia, no el giro de un nodo
+# arbitrario del ala. Cada referencia contiene un unico nodo.
+def extraer_giro(grupo):
+    tabla=POST_RELEVE_T(ACTION=_F(
+        INTITULE="GIRO_"+grupo,
+        OPERATION="EXTRACTION",RESULTAT=resu,
+        NOM_CHAM="DEPL",NOM_CMP="DRX",NUME_ORDRE=1,
+        GROUP_NO=grupo))
+    valores=tabla.EXTR_TABLE().DRX.values()
+    if len(valores)!=1:
+        raise RuntimeError("Se esperaba un unico valor DRX en "+grupo)
+    return float(valores[0])
+
+theta_a=extraer_giro("REF_A")
+theta_b=extraer_giro("REF_B")
+delta_theta=theta_b-theta_a
+if abs(delta_theta)<=1.e-14:
+    raise RuntimeError("Giro relativo practicamente nulo; no puede medirse J")
+
+# J equivalente bajo las condiciones de borde del ensayo.
+J_MEF=T*L/(G*abs(delta_theta))
+delta_theta_SV=T*L/(G*J_SV)
+error_rel=100.*(J_MEF/J_SV-1.)
+with (root/"Column_TORSION_J.csv").open("w",newline="",encoding="utf-8") as stream:
+    escritor=csv.writer(stream)
+    escritor.writerow((
+        "torque_A_MNm","torque_B_MNm","length_m","G_MN_m2",
+        "theta_A_rad","theta_B_rad","delta_theta_rad",
+        "delta_theta_SV_rad","J_MEF_m4","J_SV_thin_m4",
+        "J_ratio","J_error_percent"))
+    escritor.writerow((
+        T,-T,L,G,theta_a,theta_b,delta_theta,
+        delta_theta_SV,J_MEF,J_SV,J_MEF/J_SV,error_rel))
+
+IMPR_RESU(FORMAT="MED",UNITE=80,RESU=_F(RESULTAT=resu,NOM_CHAM="DEPL"))
+print("TORSION: theta_A =",theta_a,"rad")
+print("TORSION: theta_B =",theta_b,"rad")
+print("TORSION: J_MEF =",J_MEF,"m4 | J_SV =",J_SV,"m4")
+print("TORSION: error relativo de J =",error_rel,"%")
+FIN()

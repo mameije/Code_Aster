@@ -1,5 +1,59 @@
 # HEB 200 — COQUE_3D column verification
 
+## Ensayo independiente de torsion elastica para medir J
+
+Se mantiene la malla de tres placas y las **mismas condiciones de borde**
+que en LA/LBA: referencias de las secciones extremas A y B, seccion
+central M con `DRX=0` y anclaje axial `ANCHOR_M`. No se aplica compresion.
+
+Se aplican momentos concentrados **iguales y opuestos** alrededor del eje X
+en los nodos de referencia `REF_A` y `REF_B`. Dichos nodos son nodos
+reales de `COQUE_3D`, vinculados a las secciones transversales mediante
+`LIAISON_DDL` en el plano YZ. Las componentes `MX` y `DRX` son conjugadas
+en trabajo virtual; el alabeo axial permanece libre.
+
+~~~python
+torsion=AFFE_CHAR_MECA(MODELE=model,FORCE_NODALE=(
+    _F(GROUP_NO="REF_A",MX=+T),
+    _F(GROUP_NO="REF_B",MX=-T),
+))
+~~~
+
+El momento nominal es `torsion_test.torque_MNm=0.0001` (MN·m).
+Se extraen `DRX` en ambas referencias mediante `POST_RELEVE_T` y
+se calcula:
+
+$
+\begin{array}{rl}
+G&=\dfrac{E}{2(1+\nu)}\\[6pt]
+J_{\mathrm{MEF}}&=\dfrac{TL}{G|\theta_B-\theta_A|}\\[8pt]
+J_{\mathrm{SV}}&\approx\dfrac13[2bt_f^3+(h-t_f)t_w^3]
+\end{array}
+$
+
+`J_MEF` es una **rigidez torsional equivalente de este ensayo**, no una
+medida independiente de la distribucion de tensiones por espesor. Una
+diferencia con `J_SV` puede provenir de deformacion distorsional,
+restricciones, cinemática del elemento o discretizacion. El ensayo no
+identifica por si solo la causa; observar el campo deformado y refinar
+la malla transversal son verificaciones posteriores.
+
+Desde `Columns/InelasticBuckling`:
+
+~~~bash
+python3 run.py --stage torsion --mesh-index 2
+~~~
+
+El resultado se guarda exclusivamente en `results/torsion/M02/`:
+`Column_TORSION_J.csv` (giros, J y error relativo) y
+`Column_TORSION.med` (desplazamientos para ParaView).
+LA/LBA permanece separado en `results/lba/Mxx/`.
+
+**Estado:** implementación propuesta y operadores documentados revisados.
+La preparacion efectiva de casos y la ejecucion de Code_Aster 18
+estan pendientes de prueba en el equipo del usuario.
+
+
 **Status:** standalone elastic LA/LBA example prepared. **Not yet run with Code_Aster 18.1.8.** The first solver run and eigenvector inspection are required before accepting the model.
 
 The file organization follows the small, reproducible examples in **CodeAster-Verification**. The LA/LBA structural operators follow **Viento**. There are no cluster scripts, external campaigns, KC supervisors or automatic stopping rules.
