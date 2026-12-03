@@ -49,8 +49,9 @@ El resultado se guarda exclusivamente en `results/torsion/M02/`:
 `Column_TORSION.med` (desplazamientos para ParaView).
 LA/LBA permanece separado en `results/lba/Mxx/`.
 
-**Estado:** preparacion y sintaxis Python verificadas, ejecucion
-Code_Aster 18 pendiente en el equipo del usuario.
+**Estado:** implementación propuesta y operadores documentados revisados.
+La preparacion efectiva de casos y la ejecucion de Code_Aster 18
+estan pendientes de prueba en el equipo del usuario.
 
 
 **Status:** standalone elastic LA/LBA example prepared. **Not yet run with Code_Aster 18.1.8.** The first solver run and eigenvector inspection are required before accepting the model.
