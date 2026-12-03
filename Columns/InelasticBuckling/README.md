@@ -60,19 +60,20 @@ The file organization follows the small, reproducible examples in **CodeAster-Ve
 
 ## Structural model
 
-- HEB 200 approximated by three plates, longitudinal axis **X**, explicitly specified length **2.53244823389878 m**.
+- HEB 200 approximated by three plates, longitudinal axis **X**. The **span between supports and load sections** stays **L=2.53244823389878 m**. In LA/LBA, the meshed plates extend a further **5% of L at each end** (`x=-0.05L` and `x=1.05L`), without shifting the original supports or loading.
 - Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
 - **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
 - En **LA/LBA** no existen diafragmas en A, B ni M: se eliminan todas las ecuaciones `LIAISON_DDL` entre nodos de cada seccion. Solo se restringen `DY=DZ=0` en `REF_A` y `REF_B`; en el centro, `REF_M: DX=DRX=0` en un unico nodo.
-- Se permiten la deformacion transversal por Poisson y el alabeo axial de las tres secciones. La compresion se aplica mediante `FORCE_ARETE` en las seis aristas `SEG3`, proporcionalmente al espesor; las cargas `+P` y `-P` son autoequilibradas.
+- Se permiten la deformacion transversal por Poisson y el alabeo axial de las tres secciones. La compresion se aplica mediante `FORCE_ARETE` en las seis aristas `SEG3` de las **secciones originales** `x=0` y `x=L`, ahora interiores respecto del mallado extendido; las cargas `+P` y `-P` son autoequilibradas. Los nuevos extremos `x=-0.05L` y `x=1.05L` quedan libres.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
 ## Condiciones de borde de LA/LBA: apoyos puntuales sin diafragmas
 
 El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**.
 La malla incluye los nudos fisicos `REF_A=(0,0,0)` y
-`REF_B=(L,0,0)`, ubicados en el centro del alma de cada extremo.
+`REF_B=(L,0,0)`, ubicados en el centro del alma de las secciones
+**originales de apoyo**, no en los nuevos extremos fisicos de la malla.
 Solo esos dos nudos reciben las restricciones transversales, sin acoplar
 ningun otro nudo de los bordes:
 
@@ -108,7 +109,7 @@ q_{\mathrm{alma}}&=\dfrac{Pt_w}{A}
 \end{array}
 $$
 
-Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos de borde son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`.
+Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B, **sin cambiar sus posiciones originales**: A en `x=0` y B en `x=L`. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos `SEG3` son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`. Al extender la malla, estas lineas pasan a ser **aristas internas de elementos QUAD9**; debe verificarse en Code_Aster 18.1.8 la aplicacion correcta de `FORCE_ARETE` en esas lineas.
 
 La opcion `boundary_conditions.restrain_warping_at_a/b` se conserva
 en `parameters.json` exclusivamente para el ensayo de torsion
@@ -147,6 +148,7 @@ All inputs are in **parameters.json**. The physical length is an independent geo
 "geometry": {
   "profile": "HEB 200",
   "length_m": 2.53244823389878,
+  "end_extension_fraction": 0.05,
   "width_m": 0.2,
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
@@ -166,9 +168,26 @@ The mesh settings are grouped separately:
 "lba_num_modes": 12
 ~~~
 
-All three mesh discretization settings are grouped in `mesh`. The `axial_elements` list controls the **longitudinal subdivisions** for M01–M04. M01 contains **10 longitudinal divisions**, 4 divisions across each flange and 4 along the web: **120 QUAD9 elements**. Increase these numbers independently to study mesh convergence.
+All three mesh discretization settings are grouped in `mesh`. The `axial_elements` list controls the **longitudinal subdivisions between A and B** for M01–M04; their original spacing is unchanged. `geometry.end_extension_fraction=0.05` adds a separate 5% of L beyond each support, with at least one QUAD9 element per extension and a subdivision no coarser than the original central mesh. For M01–M04 (10,20,40,80 axial elements between A and B), the extended meshes have respectively **12,22,44,88 longitudinal elements** (4,4,4 across the three plates, giving **144,264,528,1056 QUAD9 elements**). The physical span `L` used for the Euler benchmark does **not** become 1.10L. The actual extended model can differ from the idealized Euler benchmark because of its overhangs.
 
 The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
+
+### Tramos auxiliares en LA/LBA
+
+Para investigar la abolladura cerca de la introduccion de las cargas,
+la malla LA/LBA se prolonga hacia fuera de las secciones A y B, con la
+**misma geometria y material** de las tres placas. Cada extension tiene
+longitud `0.05L=0.126622411694939 m`, de modo que la malla abarca
+`x=-0.126622411694939 m` hasta `x=2.659070645593719 m`.
+Los apoyos siguen en `x=0` y `x=L`; el anclaje `REF_M` sigue en
+`x=L/2`. Las cargas `FORCE_ARETE` siguen en **las mismas secciones**
+`x=0` y `x=L`, no en los extremos agregados. Los tramos añadidos
+quedan sin carga aplicada y con sus extremos exteriores libres.
+
+Esta es una **variante de verificacion**, no una hipotesis de rigidez
+adicional garantizada: se debe comparar el campo LA, las deformadas y
+los autovalores con la version sin extensiones. El ensayo `torsion`
+**no** recibe las extensiones y conserva su geometria y diafragmas.
 
 ## Commands
 
@@ -197,4 +216,4 @@ Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Colum
 
 The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
 
-**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA sin diafragmas y comprobar las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM` y `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. Repetir ademas el ensayo de torsion para cuantificar la influencia del desplazamiento del anclaje `DX` hacia `REF_M`.
+**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA con extensiones y comprobar que los `SEG3` interiores transmiten las cargas en `x=0,L`, las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM`, `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. El ensayo de torsion mantiene sus dimensiones originales.
