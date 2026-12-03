@@ -58,8 +58,15 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
 
     ref_a=node(0,0,0)
     ref_b=node(length_m,0,0)
+    ref_m=node(length_m/2,0,0)
+    mid_nodes={name for name,x,y,z in coords
+               if abs(x-length_m/2)<1.e-10*length_m}
     if ref_a not in end_a or ref_b not in end_b:
         raise RuntimeError("No active centroidal web reference nodes at the ends")
+    if ref_m not in mid_nodes:
+        raise RuntimeError("El nodo central de x=L/2 debe pertenecer a la malla")
+    if len(mid_nodes)!=2*(2*ny+1)+(2*nz+1)-2:
+        raise RuntimeError("Seccion central incompleta en x=L/2")
 
     # Nodo fisico del alma para fijar SOLO el desplazamiento axial.
     # Distinto de REF_A: se utiliza el primer nodo intermedio QUAD9
@@ -90,9 +97,10 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
                 edge_groups[group_name].append(name)
 
     coords_by_name={name:(x,y,z) for name,x,y,z in coords}
-    end_sections={}
-    for side,ref,node_set in (("A",ref_a,end_a),("B",ref_b,end_b)):
-        end_sections[side]={
+    sections={}
+    for side,ref,node_set in (("A",ref_a,end_a),("B",ref_b,end_b),
+                              ("M",ref_m,mid_nodes)):
+        sections[side]={
             "reference_node":ref,
             "nodes":[{"name":name,
                       "y_m":coords_by_name[name][1],
@@ -107,7 +115,8 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     groups_no={
         "END_A":sorted(end_a,key=lambda s:int(s[1:])),
         "END_B":sorted(end_b,key=lambda s:int(s[1:])),
-        "REF_A":[ref_a],"REF_B":[ref_b],
+        "MID_SECTION":sorted(mid_nodes,key=lambda s:int(s[1:])),
+        "REF_A":[ref_a],"REF_B":[ref_b],"REF_M":[ref_m],
         "ANCHOR_A":[anchor_a]}
     def group_write(stream,keyword,name,ids):
         stream.write(f"{keyword} NOM={name}\n")
@@ -138,8 +147,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "edge_groups":{name:len(items) for name,items in edge_groups.items()},
         "axial_elements":nx,"flange_width_elements":ny,
         "web_height_elements":nz,"end_a_nodes":len(end_a),
-        "end_b_nodes":len(end_b),"ref_a":ref_a,"ref_b":ref_b,
+        "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
+        "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
         "anchor_a":anchor_a,"anchor_a_xyz":[0.0,0.0,zf/nz],
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
-        "end_sections":end_sections,
-        "note":"SEG3 edge loads; in-plane end constraints; free axial warping by default"}
+        "sections":sections,
+        "note":"SEG3 edge loads; in-plane end and midspan constraints; free axial warping by default"}
