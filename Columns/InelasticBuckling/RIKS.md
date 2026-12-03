@@ -20,30 +20,110 @@ It does not modify the separate static torque test for measuring J.
 and native `LONG_ARC` continuation. External loads are proportional
 non-follower loads (`FIXE_PILO`); supports are `FIXE_CSTE`.
 
-## Elastic and elastoplastic laws
+## Elastic, bilinear and smoothly transitioning steel
 
-Select the constitutive option in the common `parameters.json`:
+The three constitutive options are selected in the common
+`parameters.json`, with the **same elastic modulus** and Poisson ratio
+for the entire I-section and the two deformable end plates:
 
 ```json
 "riks": {
-  "material_model": "ELASTOPLASTIC"
+  "material_model": "SMOOTH"
 }
 ```
 
-The alternatives are:
+| Selection | `COMPORTEMENT.RELATION` | `DEFI_MATERIAU` data | Physical interpretation |
+| --- | --- | --- | --- |
+| `ELASTIC` | `ELAS` | `ELAS(E,NU)` | Linear elastic |
+| `BILINEAR` | `VMIS_ISOT_LINE` | `ELAS`, `ECRO_LINE(SY,D_SIGM_EPSI)` | J2 plasticity, sudden tangent change at yield |
+| `SMOOTH` | `VMIS_ISOT_PUIS` | `ELAS`, `ECRO_PUIS(SY,A_PUIS,N_IN)` | J2 plasticity with power-law hardening and a smooth uniaxial tangent |
 
-| `riks.material_model` | Code_Aster constitutive law | Material data |
-| --- | --- | --- |
-| `ELASTIC` | `RELATION="ELAS"` | `E`, `nu` |
-| `ELASTOPLASTIC` | `RELATION="VMIS_ISOT_LINE"` | `E`, `nu`, `ECRO_LINE(SY,D_SIGM_EPSI)` |
+The `BILINEAR` parameters are separately editable in
+`material.bilinear`. The illustrative defaults are:
 
-The initial elastoplastic **illustrative** values are
-`yield_stress_MN_m2=235` and
-`hardening_tangent_MN_m2=2000`.
-Both are adjustable and must be chosen consistently with the physical
-steel intended for the comparison. The element uses `COQUE_3D/QUAD9`
-throughout; solver compatibility and actual plastic yielding must be
-verified for the target Code_Aster version.
+```json
+"bilinear": {
+  "yield_stress_MN_m2": 235,
+  "tangent_modulus_MN_m2": 2000
+}
+```
+
+`D_SIGM_EPSI` is the **post-yield uniaxial tangent modulus**
+\(E_T\), not the slope of the hardening function against accumulated
+plastic strain. Its equivalent plastic hardening modulus is
+\(H=EE_T/(E-E_T)\).
+
+### Smooth power-law steel: analytical curve and derivative continuity
+
+In the adopted model, the limit of proportionality and the onset of plastic flow coincide: Code_Aster still calls this threshold `SY`, which is populated from `proportional_limit_MN_m2`. It is not a claim that both limits must coincide in actual steel.
+
+The native `ECRO_PUIS` law describes the monotonic uniaxial curve
+(compression has the symmetric response under J2 plasticity):
+
+\[
+\varepsilon(\sigma)=
+\begin{cases}
+\sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
+\sigma/E+a(\sigma_p/E)
+\left((\sigma-\sigma_p)/\sigma_p\right)^n,
+&\sigma>\sigma_p.
+\end{cases}
+\]
+
+Its uniaxial tangent on the plastic branch is
+
+\[
+E_t(\sigma)=
+\frac{E}{
+1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
+}.
+\]
+
+For \(n>1\), the tangent approaches \(E\) continuously when
+\(\sigma\to\sigma_p^+\). With \(n=3\), the ideal monotonic
+stress–strain curve is **C2** at the onset of yielding: both its first
+and second derivatives are continuous. Code_Aster's native
+`VMIS_ISOT_PUIS` algorithm regularizes the hardening function
+at extremely small accumulated plastic strain
+(approximately \(p<10^{-10}\)); this means the implemented tangent is
+only **numerically nearly smooth** in that tiny region. This should
+be verified in an independent uniaxial test before claiming strict
+tangent continuity of the discretized constitutive algorithm.
+
+The example uses the following **explicitly illustrative parameters**:
+
+```json
+"smooth": {
+  "proportional_limit_MN_m2": 200,
+  "proof_stress_MN_m2": 235,
+  "proof_plastic_strain": 0.002,
+  "exponent": 3
+}
+```
+
+The `proof_stress` is defined by a 0.2% offset plastic strain;
+`proportional_limit_MN_m2` is the end of linear proportionality. They need
+not be the same. The driver calculates `A_PUIS` analytically:
+
+\[
+a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
+\left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
+\]
+
+For the initial example, \(E=200000\) MN/m²,
+\(\sigma_p=200\) MN/m², \(\sigma_{\mathrm{proof}}=235\) MN/m²,
+\(\varepsilon_{p,\mathrm{proof}}=0.002\) and \(n=3\), this yields
+\(a\approx373.17784\). The corresponding monotonic uniaxial
+tangent at the proof stress is approximately
+\(E_t\approx5668.0\) MN/m².
+
+These numerical choices define a **model steel curve**, not measured
+material properties or a prescribed Eurocode material law. They must
+be calibrated against the intended structural steel before any
+quantitative material-buckling validation. The analytic curve and the
+3D von-Mises elastoplastic constitutive model are distinct objects;
+only the Code_Aster nonlinear computation determines the
+multiaxial response.
 
 ## Selected LBA imperfection: normalization by column length
 
@@ -154,11 +234,33 @@ A change in count brackets a loss or change of tangent stability;
 it does not by itself identify a critical mode or the exact singular
 point, and Newton factorization may precede the finally archived state.
 
-The archived CSV contains `step_order`, `pseudo_time`,
+### Tracked equilibrium path and physical points
+
+Riks uses the native `LONG_ARC` metric over the translations
+`DX,DY,DZ` of **all active shell nodes**. This does not constrain
+any physical nodes. The scalar arc-length parameter is logged as
+`arc_length_m`, along with `arc_increment_m` and
+`pseudo_time`. It is **not** a single-node displacement.
+
+Two physical monitoring locations are separately extracted:
+
+| Node group | Position \((x,y,z)\) | Tracked displacement |
+| --- | --- | --- |
+| `REF_B` | \((L,0,0)\) | Axial displacement \(u_x\), shortening \(-u_x\) |
+| `MID_WEB` | \((L/2,0,0)\) | Weak-axis lateral displacement \(u_y\) |
+
+`MID_WEB` is a conforming existing QUAD9 web node and imposes
+**no additional boundary condition**. The displacement is measured
+in global Y, the lateral direction associated with the previously
+identified weak-axis flexural mode 2.
+
+The recorded CSV contains `step_order`, `pseudo_time`,
 `arc_increment_m`, `arc_length_m`, `LPF`, `P_MN`,
-`ux_ref_b_m`, `shortening_m`, `shortening_over_L`.
-When inertia diagnostics are enabled, it also includes
-`negative_pivots`, `lagrange_dofs`, `negative_eigenvalues`.
+`ux_ref_b_m`, `shortening_m`, `shortening_over_L`,
+`uy_mid_m`, and `uy_mid_over_L`.
+When inertia diagnostics are enabled, it also contains
+`negative_pivots`, `lagrange_dofs`, and
+`negative_eigenvalues`.
 
 ## Commands
 
@@ -183,18 +285,18 @@ To check generated input without running Code_Aster, add
 the imperfect stage still requires existing compatible LBA files,
 and preparation of Riks still requires the completed imperfection stage.
 
-The Riks results are separated by constitutive model and geometry:
+The Riks results are separated by constitutive model and geometry. The same layout also applies to `bilinear`:
 `results/riks/elastic/perfect/Mxx`,
 `results/riks/elastic/imperfect/Mxx`,
-`results/riks/elastoplastic/perfect/Mxx`, and
-`results/riks/elastoplastic/imperfect/Mxx`.
+`results/riks/smooth/perfect/Mxx`, and
+`results/riks/smooth/imperfect/Mxx`.
 The imperfection stage is under `results/imperfection/Mxx`.
 
 ## Validation status
 
 The implementation follows the established C03 workflow, but **the
 column's new elastoplastic Riks analysis, its selected-mode mesh
-imperfection and the inertia correction have not yet been executed
+imperfection and the smooth material response, midpoint tracking and inertia correction have not yet been executed
 in Code_Aster 18.1.8**.
 
 Confirm supported behavior-law options, true yielding, correct load
