@@ -32,11 +32,11 @@ Por defecto, **no se acoplan los desplazamientos longitudinales** de los nodos d
 Los bordes de las dos alas y del alma se discretizan con elementos **SEG3** conectados a los **QUAD9** del modelo `COQUE_3D`. Para una compresión de referencia \(P\) y sección de tres placas:
 
 $$
-\\begin{array}{rl}
-A&=2bt_f+(h-t_f)t_w\\\\[4pt]
-q_{\\mathrm{ala}}&=\\dfrac{Pt_f}{A}\\\\[4pt]
-q_{\\mathrm{alma}}&=\\dfrac{Pt_w}{A}
-\\end{array}
+\begin{array}{rl}
+A&=2bt_f+(h-t_f)t_w\\[4pt]
+q_{\mathrm{ala}}&=\dfrac{Pt_f}{A}\\[4pt]
+q_{\mathrm{alma}}&=\dfrac{Pt_w}{A}
+\end{array}
 $$
 
 Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos de borde son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`.
