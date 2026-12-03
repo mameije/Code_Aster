@@ -52,5 +52,9 @@
     "failure_subdivision_levels": 5,
     "pivot_diagnostics": true,
     "material_model": "ELASTOPLASTIC"
+  },
+  "imperfection": {
+    "mode_positive": 2,
+    "amplitude_over_L": 0
   }
 }
