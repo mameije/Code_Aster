@@ -9,7 +9,8 @@ import math
 from pathlib import Path
 
 
-def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dict:
+def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict,
+                  end_extension_fraction: float=0.0) -> dict:
     b = float(section["width_m"])
     h = float(section["height_m"])
     tf = float(section["flange_thickness_m"])
@@ -24,6 +25,37 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         raise ValueError("All QUAD9 element counts must be integers >= 2")
     if nx%2:
         raise ValueError("axial_elements debe ser par para tener una seccion en x=L/2")
+    if not math.isfinite(end_extension_fraction) or not 0.<=end_extension_fraction<0.5:
+        raise ValueError("end_extension_fraction debe estar entre 0 y 0.5")
+
+    # Las secciones originales x=0 y x=L son nodales y siguen recibiendo
+    # cargas y apoyos; los tramos auxiliares quedan fuera de esas secciones.
+    # La division central nx no se modifica. Los elementos agregados
+    # tienen una longitud no mayor que la de los elementos centrales.
+    extension_length=length_m*end_extension_fraction
+    n_extension=(max(1,math.ceil(nx*end_extension_fraction))
+                 if end_extension_fraction>0. else 0)
+    x_vertices=(
+        [-extension_length+extension_length*i/n_extension
+         for i in range(n_extension)] if n_extension else []
+    )
+    x_vertices.extend(length_m*i/nx for i in range(nx+1))
+    if n_extension:
+        x_vertices.extend(
+            length_m+extension_length*i/n_extension
+            for i in range(1,n_extension+1)
+        )
+    if n_extension:
+        x_nodes=[x_vertices[0]]
+        for x_left,x_right in zip(x_vertices,x_vertices[1:]):
+            x_nodes.extend(((x_left+x_right)/2.,x_right))
+    else:
+        # Misma discretizacion numerica exacta del ensayo de torsion.
+        x_nodes=[length_m*i/(2*nx) for i in range(2*nx+1)]
+    axial_elements_total=len(x_vertices)-1
+    index_a=2*n_extension
+    index_b=2*(n_extension+nx)
+
     zf = (h-tf)/2
 
     # Shared coordinate lookup makes the web-to-flange connection conforming.
@@ -41,16 +73,16 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     for group, transverse_count, orientation in (
         ("FLANGE_TOP",ny,1),("WEB",nz,0),("FLANGE_BOTTOM",ny,-1)):
         def grid(i,j):
-            x = length_m*i/(2*nx)
+            x = x_nodes[i]
             if orientation:
                 return node(x,-b/2+b*j/(2*transverse_count),orientation*zf)
             return node(x,0.0,-zf+2*zf*j/(2*transverse_count))
 
         for j in range(2*transverse_count+1):
-            end_a.add(grid(0,j))
-            end_b.add(grid(2*nx,j))
+            end_a.add(grid(index_a,j))
+            end_b.add(grid(index_b,j))
         for j in range(transverse_count):
-            for i in range(nx):
+            for i in range(axial_elements_total):
                 a,c = 2*i,2*j
                 conn = [
                     grid(a,c),grid(a+2,c),grid(a+2,c+2),grid(a,c+2),
@@ -70,8 +102,9 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
     if len(mid_nodes)!=2*(2*ny+1)+(2*nz+1)-2:
         raise RuntimeError("Seccion central incompleta en x=L/2")
 
-    # Bordes extremos SEG3: un segmento por arista de QUAD9.
-    # Los nodos de extremo son los mismos de las superficies COQUE_3D.
+    # Lineas SEG3 en las secciones originales x=0 y x=L.
+    # Si hay extensiones, son aristas internas de elementos QUAD9.
+    # Las cargas NO se trasladan a los extremos de los tramos auxiliares.
     segments={}
     edge_groups={}
     for side,x in (("A",0.0),("B",length_m)):
@@ -139,10 +172,17 @@ def generate_mesh(path: Path, length_m: float, section: dict, mesh: dict) -> dic
         "num_elements":len(elements),"num_nodes":len(nodes),
         "num_edge_segments":len(segments),
         "edge_groups":{name:len(items) for name,items in edge_groups.items()},
-        "axial_elements":nx,"flange_width_elements":ny,
+        "axial_elements":nx,"axial_elements_total":axial_elements_total,
+        "extension_elements_each_end":n_extension,
+        "end_extension_fraction_each_end":end_extension_fraction,
+        "extension_length_m":extension_length,
+        "mesh_x_min_m":-extension_length,
+        "mesh_x_max_m":length_m+extension_length,
+        "load_support_sections_x_m":[0.,length_m],
+        "flange_width_elements":ny,
         "web_height_elements":nz,"end_a_nodes":len(end_a),
         "end_b_nodes":len(end_b),"mid_section_nodes":len(mid_nodes),
         "ref_a":ref_a,"ref_b":ref_b,"ref_m":ref_m,
         "topology":"Three connected QUAD9 midsurfaces; shared interface nodes",
         "sections":sections,
-        "note":"LA/LBA: SEG3 axial edge loads; point supports REF_A/REF_B and REF_M (DX,DRX), no diaphragms. Torsion test uses diaphragm coupling."}
+        "note":"SEG3 cargas y apoyos en las secciones originales x=0 y x=L; extension axial opcional para LA/LBA. En torsion se mantienen los diafragmas."}

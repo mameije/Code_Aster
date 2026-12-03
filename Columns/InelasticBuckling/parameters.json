@@ -4,6 +4,7 @@
   "geometry": {
     "profile": "HEB 200",
     "length_m": 2.53244823389878,
+    "end_extension_fraction": 0.05,
     "width_m": 0.2,
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
