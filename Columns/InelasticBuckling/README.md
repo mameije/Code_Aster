@@ -5,8 +5,8 @@
 El ensayo de torsion conserva los diafragmas **en su plano** en las
 secciones A, B y M mediante `LIAISON_DDL`, pero comparte con LA/LBA
 el anclaje puntual `REF_M: DX=DRX=0` en `x=L/2`. No se aplica compresion.
-El ensayo de torsion sigue siendo una prueba independiente del LA/LBA
-sin diafragmas.
+El ensayo de torsion sigue siendo independiente del LA/LBA
+con chapas de cierre (sin diafragmas cinematicos).
 
 Se aplican momentos concentrados **iguales y opuestos** alrededor del eje X
 en los nodos de referencia `REF_A` y `REF_B`. Dichos nodos son nodos
@@ -54,26 +54,26 @@ LA/LBA permanece separado en `results/lba/Mxx/`.
 **Estado del ensayo de torsion:** se mantienen los diafragmas de este ensayo, pero el apoyo axial pasa del nodo separado anterior a `REF_M`. Por esa modificacion puntual, el `J_MEF` debe calcularse nuevamente. No se debe atribuir la rigidez del ensayo torsional al LBA sin diafragmas.
 
 
-**Estado LA/LBA:** la version anterior con diafragmas se ejecuto y permitio inspeccionar la concentracion de tensiones asociada a las restricciones de Poisson. La nueva variante sin diafragmas requiere una ejecucion y comprobacion independientes.
+**Estado LA/LBA:** se compararon las variantes sin diafragmas cinematicos y con prolongaciones del 5% por lado. La presente variante **elimina las prolongaciones** y agrega dos chapas transversales reales de cierre, cuyo efecto sobre el estado previo y los modos LBA queda por comprobar.
 
 The file organization follows the small, reproducible examples in **CodeAster-Verification**. The LA/LBA structural operators follow **Viento**. There are no cluster scripts, external campaigns, KC supervisors or automatic stopping rules.
 
 ## Structural model
 
-- HEB 200 approximated by three plates, longitudinal axis **X**. The **span between supports and load sections** stays **L=2.53244823389878 m**. In LA/LBA, the meshed plates extend a further **5% of L at each end** (`x=-0.05L` and `x=1.05L`), without shifting the original supports or loading.
-- Three connected **COQUE_3D** midsurfaces, one for each flange and one for the web, with shared interface nodes.
-- **QUAD9** elements; flange thickness **15 mm**, web thickness **9 mm**.
+- HEB 200 aproximado por tres placas longitudinales sobre el eje **X**; longitud fisica entre extremos **L=2.53244823389878 m**, de `x=0` a `x=L`. Se **eliminan ambas prolongaciones** de 5%.
+- Tres superficies longitudinales **COQUE_3D** (dos alas y alma) y, en LA/LBA, **dos chapas de cierre transversales COQUE_3D** en `x=0` y `x=L`, con nodos compartidos en las intersecciones de alas, alma y chapas.
+- Elementos **QUAD9**; alas de **15 mm**, alma de **9 mm** y chapas de cierre de **9 mm** (`end_plate_thickness_ratio_to_web=1.0`).
 - The four rolled-profile fillets are **omitted**. This is a simplified three-plate HEB approximation, **not** the exact rolled cross-section.
-- En **LA/LBA** no existen diafragmas en A, B ni M: se eliminan todas las ecuaciones `LIAISON_DDL` entre nodos de cada seccion. Solo se restringen `DY=DZ=0` en `REF_A` y `REF_B`; en el centro, `REF_M: DX=DRX=0` en un unico nodo.
-- Se permiten la deformacion transversal por Poisson y el alabeo axial de las tres secciones. La compresion se aplica mediante `FORCE_ARETE` en las seis aristas `SEG3` de las **secciones originales** `x=0` y `x=L`, ahora interiores respecto del mallado extendido; las cargas `+P` y `-P` son autoequilibradas. Los nuevos extremos `x=-0.05L` y `x=1.05L` quedan libres.
+- En **LA/LBA** no se imponen ecuaciones `LIAISON_DDL` ni `LIAISON_SOLIDE`: los cierres son placas elasticas reales, no diafragmas cinematicos rigidos. Restricciones: `REF_A/REF_B: DY=DZ=0`; `REF_M: DX=DRX=0`.
+- Los cierres rigidizan fisicamente la seccion transversal de los extremos y **pueden limitar el alabeo y la deformacion por Poisson** cerca de ellos. La compresion sigue aplicada exclusivamente mediante `FORCE_ARETE` en las seis aristas `SEG3` de alas y alma de `x=0` y `x=L`; las cargas `+P` y `-P` son autoequilibradas. No se carga directamente la superficie de las chapas.
 - Elastic material **E = 200000 MN/m²**, Poisson ratio **0.30**; units **MN–m–s**.
 
-## Condiciones de borde de LA/LBA: apoyos puntuales sin diafragmas
+## Condiciones de borde LA/LBA: apoyos puntuales y chapas de cierre
 
 El eje longitudinal es **X** y las coordenadas de la seccion son **Y, Z**.
 La malla incluye los nudos fisicos `REF_A=(0,0,0)` y
 `REF_B=(L,0,0)`, ubicados en el centro del alma de las secciones
-**originales de apoyo**, no en los nuevos extremos fisicos de la malla.
+**extremas**, ahora reforzadas con las chapas de cierre.
 Solo esos dos nudos reciben las restricciones transversales, sin acoplar
 ningun otro nudo de los bordes:
 
@@ -84,10 +84,10 @@ ningun otro nudo de los bordes:
 | `REF_M` | `(L/2,0,0)` | `DX=0, DRX=0` |
 
 No hay `LIAISON_DDL` ni `LIAISON_SOLIDE` en el modelo LA/LBA.
-Las secciones extremas y la seccion media no son rigidizadas en su plano:
-pueden contraerse o expandirse transversalmente por efecto de Poisson y
-alabear longitudinalmente. El anclaje axial `DX=0` se impone
-**solo en `REF_M`**, sin otro grupo de anclaje en el centro.
+Las chapas transversales **aportan una rigidez estructural finita** en
+los extremos y restringen fisicamente la deformacion de esas secciones.
+La seccion central permanece sin diafragma y el anclaje axial `DX=0`
+sigue impuesto **solo en `REF_M`**.
 
 La condicion puntual `DRX=0` en `REF_M` se conserva para eliminar el
 movimiento rigido de giro alrededor de X. Como ese nudo ya no esta
@@ -109,7 +109,7 @@ q_{\mathrm{alma}}&=\dfrac{Pt_w}{A}
 \end{array}
 $$
 
-Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B, **sin cambiar sus posiciones originales**: A en `x=0` y B en `x=L`. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos `SEG3` son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`. Al extender la malla, estas lineas pasan a ser **aristas internas de elementos QUAD9**; debe verificarse en Code_Aster 18.1.8 la aplicacion correcta de `FORCE_ARETE` en esas lineas.
+Mediante `FORCE_ARETE` se aplican las intensidades \(+q\) en A y \(-q\) en B, **sin cambiar sus posiciones originales**: A en `x=0` y B en `x=L`. Las resultantes son respectivamente \(+P\) y \(-P\), sin carga puntual ni vinculación axial adicional. Los grupos `SEG3` son `ALA_SUP_A`, `ALA_INF_A`, `ALMA_A` y sus equivalentes terminados en `_B`. Estas lineas siguen siendo los bordes de las placas longitudinales; las nuevas chapas de cierre se conectan a ellas por los **nodos compartidos**. Debe comprobarse la correcta transferencia de la carga en Code_Aster 18.1.8.
 
 La opcion `boundary_conditions.restrain_warping_at_a/b` se conserva
 en `parameters.json` exclusivamente para el ensayo de torsion
@@ -148,7 +148,8 @@ All inputs are in **parameters.json**. The physical length is an independent geo
 "geometry": {
   "profile": "HEB 200",
   "length_m": 2.53244823389878,
-  "end_extension_fraction": 0.05,
+  "end_extension_fraction": 0.0,
+  "end_plate_thickness_ratio_to_web": 1.0,
   "width_m": 0.2,
   "height_m": 0.2,
   "flange_thickness_m": 0.015,
@@ -168,26 +169,41 @@ The mesh settings are grouped separately:
 "lba_num_modes": 12
 ~~~
 
-All three mesh discretization settings are grouped in `mesh`. The `axial_elements` list controls the **longitudinal subdivisions between A and B** for M01–M04; their original spacing is unchanged. `geometry.end_extension_fraction=0.05` adds a separate 5% of L beyond each support, with at least one QUAD9 element per extension and a subdivision no coarser than the original central mesh. For M01–M04 (10,20,40,80 axial elements between A and B), the extended meshes have respectively **12,22,44,88 longitudinal elements** (4,4,4 across the three plates, giving **144,264,528,1056 QUAD9 elements**). The physical span `L` used for the Euler benchmark does **not** become 1.10L. The actual extended model can differ from the idealized Euler benchmark because of its overhangs.
+La cantidad de elementos axiales entre A y B permanece inalterada.
+Con `flange_width_elements=4` y `web_height_elements=4`, cada
+chapa de cierre contiene `4×4=16` elementos QUAD9. Las dos chapas
+agregan 32 elementos a la malla de tres placas. Los totales M01–M04
+son **152, 272, 512 y 992 QUAD9**, respectivamente. El ensayo
+`torsion` mantiene la malla anterior sin chapas adicionales.
 
 The modal extraction uses **CALC_MODES / PLUS_PETITE / NMAX_CHAR_CRIT** to request eigenvalues directly. No spectral search range is required. Repeated or closely spaced eigenvalues must still be checked numerically.
 
-### Tramos auxiliares en LA/LBA
+### Chapas de cierre en los extremos A y B
 
-Para investigar la abolladura cerca de la introduccion de las cargas,
-la malla LA/LBA se prolonga hacia fuera de las secciones A y B, con la
-**misma geometria y material** de las tres placas. Cada extension tiene
-longitud `0.05L=0.126622411694939 m`, de modo que la malla abarca
-`x=-0.126622411694939 m` hasta `x=2.659070645593719 m`.
-Los apoyos siguen en `x=0` y `x=L`; el anclaje `REF_M` sigue en
-`x=L/2`. Las cargas `FORCE_ARETE` siguen en **las mismas secciones**
-`x=0` y `x=L`, no en los extremos agregados. Los tramos añadidos
-quedan sin carga aplicada y con sus extremos exteriores libres.
+En la variante LA/LBA se agregan dos placas transversales
+`END_PLATE_A` y `END_PLATE_B`, situadas en `x=0` y `x=L`,
+respectivamente. Cada placa ocupa el rectangulo de superficies medias
+`-b/2<=y<=b/2`, `-z_f<=z<=z_f`, con `z_f=(h-t_f)/2`.
 
-Esta es una **variante de verificacion**, no una hipotesis de rigidez
-adicional garantizada: se debe comparar el campo LA, las deformadas y
-los autovalores con la version sin extensiones. El ensayo `torsion`
-**no** recibe las extensiones y conserva su geometria y diafragmas.
+Se discretizan con **QUAD9 conformes** a las alas y el alma.
+Los nodos de la linea central `y=0` coinciden con los del alma y
+los nodos `z=±z_f` con los de las alas. La continuidad proviene de
+esa conectividad compartida, **sin multipuntos cinematicos**.
+El espesor es `t_chapa=t_w×end_plate_thickness_ratio_to_web`;
+con el valor `1.0`, `t_chapa=0.009 m`.
+Para las chapas, `AFFE_CARA_ELEM/COQUE` utiliza
+`VECTEUR=(0.,1.,0.)`, tangente al plano `YZ`.
+
+Esto representa un **cierre soldado elastico**, no una articulacion
+ideal con alabeo libre ni un diafragma de rigidez infinita.
+Los cierres pueden modificar tanto la abolladura local como la torsion
+global, y el campo de tensiones del estado previo cerca de A y B.
+Debe comprobarse el resultado con el solver; no se supone de antemano
+una mejora de las cargas criticas.
+
+El ensayo independiente `torsion` **no incorpora** estas chapas:
+conserva sus diafragmas cinematicos existentes, apropiados para repartir
+los momentos `MX` aplicados en los nodos de referencia.
 
 ## Commands
 
@@ -216,4 +232,4 @@ Use the same shell geometry and conditions for **Column_GNA_Riks.comm**, **Colum
 
 The future nonlinear trajectory will record **MUMPS negative pivots**, their Lagrange-multiplier baseline and the count associated with each converged state, as in Verification C03.
 
-**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA con extensiones y comprobar que los `SEG3` interiores transmiten las cargas en `x=0,L`, las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM`, `LA_SUP_SIGM`, el espectro LBA y la eventual presencia de mecanismos. La referencia nominal de compresion sigue siendo `-P_ref/A=-130.463 MN/m²`. El ensayo de torsion mantiene sus dimensiones originales.
+**Validacion pendiente:** ejecutar en Code_Aster 18.1.8 el LA/LBA con chapas extremas para comprobar la conectividad `QUAD9`, la asignacion de espesores y de la orientacion local, el reparto de `FORCE_ARETE` en `x=0,L`, las tensiones `LA_INF_SIGM`, `LA_MOY_SIGM`, `LA_SUP_SIGM` y el espectro LBA. La compresion nominal sobre las placas longitudinales sigue siendo `-P_ref/A=-130.463 MN/m²` lejos de los cierres, pero **no se presupone** un campo uniforme en las chapas ni junto a las uniones. La etapa `torsion` permanece sin cambios.
