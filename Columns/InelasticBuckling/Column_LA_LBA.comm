@@ -90,13 +90,13 @@ for side in ("A","B"):
                      for item in nodes if item["name"]!=ref)
         relation(terms)
 
-# Exclusivamente las traslaciones del nodo central, segun lo acordado.
-# ATENCION: DRX libre en ambos extremos deja un modo de cuerpo rigido
-# torsional; si MUMPS detecta singularidad se debe tratar por separado.
+# Traslaciones de referencia: tres restricciones en A y dos en B.
+# DRX=0 solo en A elimina el movimiento rigido torsional global,
+# sin impedir el alabeo longitudinal de los nodos de los extremos.
 supports=AFFE_CHAR_MECA(MODELE=model,
     LIAISON_DDL=tuple(equations),
     DDL_IMPO=(
-        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.),
+        _F(GROUP_NO="REF_A",DX=0.,DY=0.,DZ=0.,DRX=0.),
         _F(GROUP_NO="REF_B",DY=0.,DZ=0.),
     ))
 load=AFFE_CHAR_MECA(MODELE=model,
