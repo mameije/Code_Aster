@@ -34,6 +34,8 @@ area = float(p["shell_area_m2"])
 scale = float(r["arc_scale_factor"])
 total = float(r["total_arc_length_m"])
 max_steps = int(r["max_steps"])
+# Una capa (3 puntos Simpson) mantiene la integración de los ensayos anteriores.
+ncou = int(r.get("coque_ncou", 1))
 if not all(v > 0. for v in (E, tf, tw, t_end, P_ref, area, scale, total)):
     raise ValueError("Invalid Riks geometry, material, or continuation inputs")
 if max_steps < 1:
@@ -47,10 +49,11 @@ model = AFFE_MODELE(MAILLAGE=mesh,
     AFFE=_F(TOUT="OUI", PHENOMENE="MECANIQUE", MODELISATION="COQUE_3D"))
 section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
     _F(GROUP_MA=("FLANGE_TOP", "FLANGE_BOTTOM"),
-       EPAIS=tf, VECTEUR=(1., 0., 0.)),
-    _F(GROUP_MA="WEB", EPAIS=tw, VECTEUR=(1., 0., 0.)),
+       EPAIS=tf, COQUE_NCOU=ncou, VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA="WEB", EPAIS=tw, COQUE_NCOU=ncou,
+       VECTEUR=(1., 0., 0.)),
     _F(GROUP_MA=("END_PLATE_A", "END_PLATE_B"),
-       EPAIS=t_end, VECTEUR=(0., 1., 0.)),
+       EPAIS=t_end, COQUE_NCOU=ncou, VECTEUR=(0., 1., 0.)),
 ))
 # All three material options use identical shell geometry, loads and supports.
 # Only the constitutive relation and its material parameters change.
@@ -228,6 +231,58 @@ if MPI.COMM_WORLD.Get_rank() == 0:
             "uy_mid_m", "uy_mid_over_L",
         ))
         writer.writerows(rows)
+# ----------------------------------------------------------------------
+# CAMPOS PARA PARAVIEW: tres niveles del espesor completo.
+# Se extrapolan tensiones y variables internas a ELNO (visualizacion).
+# Los puntos ELGA originales se conservan para la integracion del MEF.
+# No se calculan ni exportan maximos de Gauss.
+# ----------------------------------------------------------------------
+if material_model == "ELASTIC":
+    result = CALC_CHAMP(reuse=result, RESULTAT=result,
+        CONTRAINTE=("SIGM_ELNO",))
+else:
+    result = CALC_CHAMP(reuse=result, RESULTAT=result,
+        CONTRAINTE=("SIGM_ELGA", "SIGM_ELNO"),
+        VARI_INTERNE=("VARI_ELNO",))
+
+# Mantener la salida de desplazamientos original.
 IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
     RESU=_F(RESULTAT=result, NOM_CHAM="DEPL"))
+
+# Capa 1 = inferior; capa ncou = superior (segun la normal local).
+# Para ncou par, el plano medio coincide con la interfaz de dos capas:
+# se toma SUP de la capa inferior, sin promediar los dos lados.
+middle_layer = (ncou + 1) // 2
+middle_level = "MOY" if ncou % 2 else "SUP"
+levels = (
+    ("INF", 1, "INF"),
+    ("MOY", middle_layer, middle_level),
+    ("SUP", ncou, "SUP"),
+)
+for name, layer, level in levels:
+    # SIGM_ELNO extraido en un unico nivel del espesor.
+    stress_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
+        NOM_CHAM="SIGM_ELNO", NUME_COUCHE=layer, NIVE_COUCHE=level))
+    stress_level = CALC_CHAMP(reuse=stress_level, RESULTAT=stress_level,
+        CRITERES=("SIEQ_ELNO",))
+    fields = [
+        _F(RESULTAT=stress_level, NOM_CHAM="SIGM_ELNO",
+           NOM_CHAM_MED="RIKS_" + name + "_SIGM"),
+        _F(RESULTAT=stress_level, NOM_CHAM="SIEQ_ELNO",
+           NOM_CMP=("VMIS",), NOM_CHAM_MED="RIKS_" + name + "_SIEQ"),
+    ]
+    # V1 = deformacion plastica equivalente acumulada (VMIS_ISOT_*).
+    plastic_level = None
+    if material_model != "ELASTIC":
+        plastic_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
+            NOM_CHAM="VARI_ELNO", NUME_COUCHE=layer, NIVE_COUCHE=level))
+        fields.append(_F(
+            RESULTAT=plastic_level, NOM_CHAM="VARI_ELNO",
+            NOM_CMP=("V1",), NOM_CHAM_MED="RIKS_" + name + "_PEEQ"))
+
+    IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80, RESU=tuple(fields))
+    if plastic_level is not None:
+        DETRUIRE(NOM=(stress_level, plastic_level))
+    else:
+        DETRUIRE(NOM=stress_level)
 FIN()
