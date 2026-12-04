@@ -171,6 +171,10 @@ def check_riks_parameters(r: dict) -> None:
     """Check the Riks continuation settings before launching Code_Aster."""
     if r.get("step_mode") not in ("AUTO", "FIXED"):
         raise ValueError("riks.step_mode must be AUTO or FIXED")
+    # Simpson en el espesor: COQUE_NCOU=1 reproduce el valor anterior.
+    ncou = r.get("coque_ncou", 1)
+    if type(ncou) is not int or ncou < 1:
+        raise ValueError("riks.coque_ncou must be a positive integer")
     positive = (
         "total_arc_length_m", "initial_arc_step_m", "fixed_arc_step_m",
         "min_arc_step_m", "max_arc_step_m", "arc_scale_factor",
