@@ -60,7 +60,7 @@
     "relative_residual_tolerance": 0.000001,
     "failure_subdivision_count": 2,
     "failure_subdivision_levels": 5,
-    "pivot_diagnostics": true,
+    "matrix_symmetry": "SYM",
     "material_model": "SMOOTH"
   },
   "imperfection": {
