@@ -126,6 +126,11 @@ def check_compatible(curves: list[dict]) -> float:
         other = curve["case"]
         if other["material_model"] != model:
             raise ValueError("No se pueden comparar distintas leyes constitutivas")
+        # COQUE_NCOU influye en la respuesta elastoplastica, no solo en la salida.
+        n1 = base["riks"].get("coque_ncou", 1)
+        n2 = other["riks"].get("coque_ncou", 1)
+        if n1 != n2:
+            raise ValueError("COQUE_NCOU diferente entre las trayectorias")
         for key in keys:
             if not math.isclose(float(base[key]), float(other[key]),
                                 rel_tol=1e-10, abs_tol=1e-12):
@@ -212,7 +217,8 @@ def draw(curves: list[dict], index: int, model: str,
     title = f"{profile} — Inelastic Buckling · Mesh Size = {size_mm:g} mm"
     inertia_title = (
         f"{profile} — Tangent stiffness inertia · Mesh Size = {size_mm:g} mm")
-    caption = f"Material: {model.upper()}"
+    ncou = curves[0]["case"]["riks"].get("coque_ncou", 1)
+    caption = f"Material: {model.upper()} | COQUE_NCOU: {ncou}"
     imperfect = next((c for c in curves if c["shape"] == "imperfect"), None)
     if imperfect is not None:
         caption += (rf" | Initial imperfection: "
