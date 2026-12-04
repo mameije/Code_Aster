@@ -171,7 +171,7 @@ def check_riks_parameters(r: dict) -> None:
     """Check the Riks continuation settings before launching Code_Aster."""
     if r.get("step_mode") not in ("AUTO", "FIXED"):
         raise ValueError("riks.step_mode must be AUTO or FIXED")
-    # Simpson en el espesor: COQUE_NCOU=1 reproduce el valor anterior.
+    # Through-thickness Simpson integration: COQUE_NCOU=1 preserves the previous setting.
     ncou = r.get("coque_ncou", 1)
     if type(ncou) is not int or ncou < 1:
         raise ValueError("riks.coque_ncou must be a positive integer")
@@ -202,7 +202,7 @@ def check_riks_parameters(r: dict) -> None:
     value = r["step_increase_percent"]
     if type(value) not in (int, float) or not 0. <= value < math.inf:
         raise ValueError("riks.step_increase_percent must be nonnegative")
-    # Un solo selector controla Newton, MUMPS y el diagnostico de pivotes.
+    # One selector controls Newton, MUMPS, and negative-pivot diagnostics.
     if r.get("matrix_symmetry") not in ("SYM", "NONSYM"):
         raise ValueError("riks.matrix_symmetry must be SYM or NONSYM")
 
@@ -459,8 +459,8 @@ def execute(folder: Path, stage: str, solver: str) -> None:
     elif stage == "riks":
         case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
         if case["riks"]["matrix_symmetry"] == "SYM":
-            # Solo la factorizacion simetrica permite contar pivotes negativos.
-            # En NONSYM el CSV conserva solo las variables de la trayectoria.
+            # Only symmetric factorization provides a meaningful negative-pivot count.
+            # In NONSYM, the CSV contains equilibrium-path variables only.
             add_pivot_columns(folder, stem)
     print("SOLVED:", folder, flush=True)
 
@@ -472,10 +472,10 @@ def main() -> None:
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--aster", default="run_aster")
     args = parser.parse_args()
-    # Etapa de posproceso: no prepara carpetas, no necesita run_aster.
+    # Plotting stage: does not prepare solver folders or require run_aster.
     if args.stage == "figures":
         if args.prepare_only:
-            parser.error("--prepare-only no se aplica a --stage figures")
+            parser.error("--prepare-only is not available for --stage figures")
         from plot_results import draw_selected
         config = json.loads((ROOT / "parameters.json").read_text(encoding="utf-8"))
         sizes = config["mesh"]["element_sizes_m"]
