@@ -36,7 +36,7 @@
   "lba_num_modes": 12,
   "resources": {
     "ncpus": 1,
-    "mpi_nbcpu": 4,
+    "mpi_nbcpu": 8,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
   },
@@ -45,11 +45,11 @@
   },
   "riks": {
     "step_mode": "AUTO",
-    "total_arc_length_m": 0.025,
-    "initial_arc_step_m": 0.002,
+    "total_arc_length_m": 0.03,
+    "initial_arc_step_m": 0.00005,
     "fixed_arc_step_m": 0.005,
-    "min_arc_step_m": 0.0001,
-    "max_arc_step_m": 0.002,
+    "min_arc_step_m": 0.000001,
+    "max_arc_step_m": 0.00005,
     "max_steps": 50,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
@@ -63,6 +63,6 @@
   },
   "imperfection": {
     "mode_positive": 2,
-    "amplitude_over_L": 0
+    "amplitude_over_L": 0.000092685
   }
 }
