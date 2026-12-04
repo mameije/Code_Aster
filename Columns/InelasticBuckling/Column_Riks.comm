@@ -34,7 +34,7 @@ area = float(p["shell_area_m2"])
 scale = float(r["arc_scale_factor"])
 total = float(r["total_arc_length_m"])
 max_steps = int(r["max_steps"])
-# Una capa (3 puntos Simpson) mantiene la integración de los ensayos anteriores.
+# One layer (3 Simpson points) preserves the previous integration setting.
 ncou = int(r.get("coque_ncou", 1))
 if not all(v > 0. for v in (E, tf, tw, t_end, P_ref, area, scale, total)):
     raise ValueError("Invalid Riks geometry, material, or continuation inputs")
@@ -143,9 +143,9 @@ elif r["step_mode"] == "FIXED":
 else:
     raise ValueError("step_mode must be AUTO or FIXED")
 
-# Una sola opcion del JSON define ambos algoritmos; no se pueden mezclar.
-# SYM: Newton simetrico + MUMPS SYMGEN; permite contar pivotes negativos.
-# NONSYM: Newton no simetrico + MUMPS NONSYM; sin diagnostico de inercia.
+# One JSON selector sets both algorithms; mixed configurations are not allowed.
+# SYM: symmetric Newton tangent + MUMPS SYMGEN; enables negative-pivot counting.
+# NONSYM: unsymmetric Newton tangent + MUMPS NONSYM; no inertia diagnostics.
 symmetry = r["matrix_symmetry"]
 if symmetry not in ("SYM", "NONSYM"):
     raise ValueError("matrix_symmetry must be SYM or NONSYM")
@@ -153,7 +153,7 @@ symmetric = symmetry == "SYM"
 newton = _F(MATRICE="TANGENTE", REAC_ITER=1,
     MATR_RIGI_SYME="OUI" if symmetric else "NON")
 if symmetric:
-    # Conservar los multiplicadores para descontar su contribucion a la inercia.
+    # Keep Lagrange multiplier DOFs to subtract their contribution to inertia.
     solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN",
         ELIM_LAGR="NON", NPREC=8)
     extra = dict(INFO=2, INFO_DBG="FACTOR")
@@ -238,10 +238,10 @@ if MPI.COMM_WORLD.Get_rank() == 0:
         ))
         writer.writerows(rows)
 # ----------------------------------------------------------------------
-# CAMPOS PARA PARAVIEW: tres niveles del espesor completo.
-# Se extrapolan tensiones y variables internas a ELNO (visualizacion).
-# Los puntos ELGA originales se conservan para la integracion del MEF.
-# No se calculan ni exportan maximos de Gauss.
+# PARAVIEW OUTPUT: three positions through the full shell thickness.
+# Stress and internal variables are extrapolated to ELNO for visualization.
+# Original ELGA integration-point fields remain available to the FE solver.
+# Gauss-point maxima are neither computed nor exported.
 # ----------------------------------------------------------------------
 if material_model == "ELASTIC":
     result = CALC_CHAMP(reuse=result, RESULTAT=result,
@@ -251,13 +251,13 @@ else:
         CONTRAINTE=("SIGM_ELGA", "SIGM_ELNO"),
         VARI_INTERNE=("VARI_ELNO",))
 
-# Mantener la salida de desplazamientos original.
+# Preserve the original displacement output.
 IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
     RESU=_F(RESULTAT=result, NOM_CHAM="DEPL"))
 
-# Capa 1 = inferior; capa ncou = superior (segun la normal local).
-# Para ncou par, el plano medio coincide con la interfaz de dos capas:
-# se toma SUP de la capa inferior, sin promediar los dos lados.
+# Layer 1 is the bottom layer; layer ncou is the top layer (local normal).
+# With even ncou, the mid-surface coincides with a layer interface:
+# use SUP of the lower layer without averaging both sides.
 middle_layer = (ncou + 1) // 2
 middle_level = "MOY" if ncou % 2 else "SUP"
 levels = (
@@ -266,7 +266,7 @@ levels = (
     ("SUP", ncou, "SUP"),
 )
 for name, layer, level in levels:
-    # SIGM_ELNO extraido en un unico nivel del espesor.
+    # Extract SIGM_ELNO at one through-thickness position.
     stress_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
         NOM_CHAM="SIGM_ELNO", NUME_COUCHE=layer, NIVE_COUCHE=level))
     stress_level = CALC_CHAMP(reuse=stress_level, RESULTAT=stress_level,
@@ -277,7 +277,7 @@ for name, layer, level in levels:
         _F(RESULTAT=stress_level, NOM_CHAM="SIEQ_ELNO",
            NOM_CMP=("VMIS",), NOM_CHAM_MED="RIKS_" + name + "_SIEQ"),
     ]
-    # V1 = deformacion plastica equivalente acumulada (VMIS_ISOT_*).
+    # V1 = accumulated equivalent plastic strain (VMIS_ISOT_*).
     plastic_level = None
     if material_model != "ELASTIC":
         plastic_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
