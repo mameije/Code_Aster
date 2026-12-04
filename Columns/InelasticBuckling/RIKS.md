@@ -221,22 +221,41 @@ center-node exclusions, and the eligibility of the three monitored nodes.
 
 The `riks` JSON block supplies AUTO/FIXED stepping, initial, minimum
 and maximum nominal steps, total arc parameter, Newton convergence,
-failed-step subdivision and `pivot_diagnostics`.
+failed-step subdivision and `matrix_symmetry`.
 The recorded `arc_length_m=INST/arc_scale_factor` is a solver
 continuation parameter, **not** a physical point displacement; its
 metric is mesh-dependent and the initial step settings require calibration.
 
-With `pivot_diagnostics=true`, the solver uses the same symmetric
-Newton/MUMPS settings as the C03 verification case:
+### Simetria de Newton y MUMPS
 
-```python
-NEWTON=_F(MATRICE="TANGENTE", REAC_ITER=1,
-          MATR_RIGI_SYME="OUI")
-SOLVEUR=_F(METHODE="MUMPS", TYPE_RESOL="SYMGEN",
-           ELIM_LAGR="NON", NPREC=8)
-INFO=2
-INFO_DBG="FACTOR"
+En `parameters.json`, modificar **un solo valor** para elegir el
+tipo de matriz utilizado en todo el calculo Riks:
+
+```json
+"matrix_symmetry": "SYM"
 ```
+
+| Valor | Newton (`MATR_RIGI_SYME`) | MUMPS (`TYPE_RESOL`) | Conteo de pivotes |
+| --- | --- | --- | --- |
+| `"SYM"` | `"OUI"` | `"SYMGEN"` | Si |
+| `"NONSYM"` | `"NON"` | `"NONSYM"` | No |
+
+- **SYM** conserva el procedimiento de C03: factorizacion simetrica
+  indefinida, `ELIM_LAGR="NON"`, `NPREC=8`, `INFO=2` e
+  `INFO_DBG="FACTOR"`. Al finalizar, `pivot_tracking.py` agrega
+  las columnas de inercia al CSV.
+- **NONSYM** utiliza la matriz tangente no simetrizada con factorizacion
+  MUMPS general. No se calculan ni se agregan columnas de inercia,
+  porque los pivotes de LU no representan el numero de autovalores
+  negativos.
+- Los valores no reconocidos se rechazan antes de lanzar Code_Aster.
+  No existe un segundo interruptor para los pivotes: dependen
+  exclusivamente de esta opcion.
+
+**Atencion:** `run.py --stage riks` prepara de nuevo la carpeta de
+resultados de la malla elegida. Si se cambia SYM por NONSYM y se
+recalcula el mismo caso, se reemplazan los resultados anteriores.
+Conservar una copia antes de comparar ambas opciones.
 
 The separate `pivot_tracking.py` processor reads the finished
 `.mess` file, discards failed/unarchived attempts, and matches each
