@@ -461,11 +461,24 @@ def execute(folder: Path, stage: str, solver: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=tuple(STAGES), default="lba")
+    parser.add_argument("--stage", choices=(*STAGES, "figures"), default="lba")
     parser.add_argument("--mesh-index", type=int, default=None)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--aster", default="run_aster")
     args = parser.parse_args()
+    # Etapa de posproceso: no prepara carpetas, no necesita run_aster.
+    if args.stage == "figures":
+        if args.prepare_only:
+            parser.error("--prepare-only no se aplica a --stage figures")
+        from plot_results import draw_selected
+        config = json.loads((ROOT / "parameters.json").read_text(encoding="utf-8"))
+        sizes = config["mesh"]["element_sizes_m"]
+        if args.mesh_index is not None and not 1 <= args.mesh_index <= len(sizes):
+            parser.error(f"--mesh-index must be between 1 and {len(sizes)}")
+        indices = (range(1, len(sizes) + 1) if args.mesh_index is None
+                   else (args.mesh_index,))
+        draw_selected(indices, explicit=args.mesh_index is not None)
+        return
     p = read_parameters(args.stage)
     sizes = p["mesh"]["element_sizes_m"]
     if args.mesh_index is not None and not 1 <= args.mesh_index <= len(sizes):
