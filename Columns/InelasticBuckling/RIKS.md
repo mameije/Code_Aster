@@ -20,7 +20,7 @@ It does not modify the separate static torque test for measuring J.
 and native `LONG_ARC` continuation. External loads are proportional
 non-follower loads (`FIXE_PILO`); supports are `FIXE_CSTE`.
 
-## Elastic, bilinear and smoothly transitioning steel
+## Elastic, bilinear and power-law steel
 
 The three constitutive options are selected in the common
 `parameters.json`, with the **same elastic modulus** and Poisson ratio
@@ -36,7 +36,7 @@ for the entire I-section and the two deformable end plates:
 | --- | --- | --- | --- |
 | `ELASTIC` | `ELAS` | `ELAS(E,NU)` | Linear elastic |
 | `BILINEAR` | `VMIS_ISOT_LINE` | `ELAS`, `ECRO_LINE(SY,D_SIGM_EPSI)` | J2 plasticity, sudden tangent change at yield |
-| `SMOOTH` | `VMIS_ISOT_PUIS` | `ELAS`, `ECRO_PUIS(SY,A_PUIS,N_PUIS)` | J2 plasticity with power-law hardening and a smooth uniaxial tangent |
+| `SMOOTH` | `VMIS_ISOT_PUIS` | `ELAS`, `ECRO_PUIS(SY,A_PUIS,N_PUIS)` | J2 plasticity with power-law hardening; tangent continuity depends on `n` |
 
 The `BILINEAR` parameters are separately editable in
 `material.bilinear`. The illustrative defaults are:
@@ -53,7 +53,7 @@ $E_T$, not the slope of the hardening function against accumulated
 plastic strain. Its equivalent plastic hardening modulus is
 $H=EE_T/(E-E_T)$.
 
-### Smooth power-law steel: analytical curve and derivative continuity
+### Power-law steel: analytical curve for any positive exponent
 
 In the adopted model, the limit of proportionality and the onset of plastic flow coincide: Code_Aster still calls this threshold `SY`, which is populated from `proportional_limit_MN_m2`. It is not a claim that both limits must coincide in actual steel.
 
@@ -79,25 +79,37 @@ E_t(\sigma)=
 }.
 $$
 
-For $n>1$, the tangent approaches $E$ continuously when
-$\sigma\to\sigma_p^+$. With $n=3$, the ideal monotonic
-stress–strain curve is **C2** at the onset of yielding: both its first
-and second derivatives are continuous. Code_Aster's native
-`VMIS_ISOT_PUIS` algorithm regularizes the hardening function
-at extremely small accumulated plastic strain
-(approximately $p<10^{-10}$); this means the implemented tangent is
-only **numerically nearly smooth** in that tiny region. This should
-be verified in an independent uniaxial test before claiming strict
-tangent continuity of the discretized constitutive algorithm.
+The input parameter `material.smooth.exponent` can be **any finite real
+number `n > 0`**; integer values are not required. The original
+artificial restriction `2 < n <= 12` has been removed.
+
+- For `n = 1`, the uniaxial law is **bilinear**, with an abrupt tangent
+  change at first yield. Its post-yield tangent is fixed by the
+  `proof_stress` and `proof_plastic_strain` calibration; it need not
+  match the separately adjustable `BILINEAR` option.
+- For `n > 1`, the uniaxial tangent approaches `E` continuously at
+  first yield. For `n > 2`, the ideal curve is also second-derivative
+  continuous.
+- For `0 < n < 1`, the uniaxial tangent immediately after yielding
+  tends to zero. Such values are mathematically permitted by the input
+  validation, but their behavior must be independently checked with the
+  Code_Aster constitutive integrator before mechanical conclusions.
+
+The `VMIS_ISOT_PUIS` integrator regularizes the hardening law extremely
+close to zero accumulated plastic strain (about `p < 1e-10`).
+Consequently, mathematical derivative continuity of the ideal law does
+not imply identical behavior at the numerical regularization threshold.
+No exponent other than the reported `n=2.01` example is claimed to
+have been verified in the actual solver.
 
 The example uses the following **explicitly illustrative parameters**:
 
 ```json
 "smooth": {
   "proportional_limit_MN_m2": 200,
-  "proof_stress_MN_m2": 235,
+  "proof_stress_MN_m2": 250,
   "proof_plastic_strain": 0.002,
-  "exponent": 3
+  "exponent": 2.01
 }
 ```
 
@@ -110,12 +122,12 @@ a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
 $$
 
-For the initial example, $E=200000$ MN/m²,
-$\sigma_p=200$ MN/m², $\sigma_{\mathrm{proof}}=235$ MN/m²,
-$\varepsilon_{p,\mathrm{proof}}=0.002$ and $n=3$, this yields
-$a\approx373.17784$. The corresponding monotonic uniaxial
-tangent at the proof stress is approximately
-$E_t\approx5668.0$ MN/m².
+For the currently configured example,
+$E=200000$ MN/m², $\sigma_p=200$ MN/m²,
+$\sigma_{\mathrm{proof}}=250$ MN/m²,
+$\varepsilon_{p,\mathrm{proof}}=0.002$, and $n=2.01$.
+The driver computes `A_PUIS` automatically for every selected exponent.
+This prevents the calibration point from changing as `n` varies.
 
 These numerical choices define a **model steel curve**, not measured
 material properties or a prescribed Eurocode material law. They must
@@ -479,9 +491,10 @@ independent calculations and are not hard-coded into the figures.
 ## Validation status
 
 The implementation follows the established C03 workflow, but **the
-column's new elastoplastic Riks analysis, its selected-mode mesh
-imperfection and the smooth material response, midpoint tracking and inertia correction have not yet been executed
-in Code_Aster 18.1.8**.
+column's nonlinear analyses and postprocessing require case-by-case
+verification in Code_Aster 18.1.8. A successful calculation at n=2.01
+has been reported; no solver-wide verification of arbitrary exponents
+or every analysis variant is asserted**.
 
 Confirm supported behavior-law options, true yielding, correct load
 factor and geometric response, global MUMPS negative counts and
