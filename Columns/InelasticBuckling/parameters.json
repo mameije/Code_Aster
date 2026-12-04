@@ -13,7 +13,6 @@
   "material": {
     "E_MN_m2": 200000,
     "nu": 0.3,
-    
     "bilinear": {
       "yield_stress_MN_m2": 250,
       "tangent_modulus_MN_m2": 2000
