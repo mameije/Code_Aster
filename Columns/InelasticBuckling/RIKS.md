@@ -284,6 +284,61 @@ When inertia diagnostics are enabled, it also contains
 `negative_pivots`, `lagrange_dofs`, and
 `negative_eigenvalues`.
 
+## Integración en el espesor y campos MED de Riks
+
+El parámetro `riks.coque_ncou` de `parameters.json` determina
+el número de **capas de integración** en el espesor de las cáscaras
+`COQUE_3D` (argumento `COQUE_NCOU` de `AFFE_CARA_ELEM`).
+Se aplica el mismo entero positivo a ambas alas, al alma y a las placas
+transversales de extremo; no cambia la malla ni los grados de libertad.
+
+```json
+"riks": {
+  "coque_ncou": 1
+}
+```
+
+**Valor predeterminado 1**: reproduce la integración de los cálculos
+anteriores (tres puntos Simpson en el espesor). Ejemplos: 3 capas
+corresponden a 7 niveles geométricos distintos y 5 capas a 11.
+Aumentar `COQUE_NCOU` modifica la integración constitutiva y,
+por tanto, **puede cambiar la solución de Riks**; no es solo una opción gráfica.
+El parámetro afecta exclusivamente a Riks: ni el LBA, ni la generación
+de imperfecciones, ni el ensayo elástico de torsión cambian.
+
+Después de cada corrida Riks exitosa, `Column_Riks.med` conserva
+`DEPL` e incorpora, para cada estado convergido archivado:
+
+| Nivel de todo el espesor | Tensiones | Von Mises | Deformación plástica equivalente |
+| --- | --- | --- | --- |
+| `INF` (cara inferior) | `RIKS_INF_SIGM` | `RIKS_INF_SIEQ` | `RIKS_INF_PEEQ` |
+| `MOY` (plano medio) | `RIKS_MOY_SIGM` | `RIKS_MOY_SIEQ` | `RIKS_MOY_PEEQ` |
+| `SUP` (cara superior) | `RIKS_SUP_SIGM` | `RIKS_SUP_SIEQ` | `RIKS_SUP_PEEQ` |
+
+En los casos `BILINEAR` y `SMOOTH`, la componente
+`V1` de `VARI_ELNO` representa la deformación plástica
+equivalente acumulada (PEEQ). Para `ELASTIC`, la plasticidad
+no existe y se omiten los tres campos PEEQ.
+
+El programa selecciona los **extremos de todo el espesor**, no los
+extremos de la primera capa: `INF` de la capa 1 y `SUP`
+de la capa `COQUE_NCOU`. En el centro de un número impar de
+capas utiliza `MOY` de la capa central. Con un número
+par, el plano medio cae sobre una interfaz entre capas: se extrae
+`SUP` de la capa central inferior, sin promediar dos estados
+constitutivos eventualmente diferentes. La dirección `INF/SUP`
+es la normal local a cada placa, no la dirección global Z.
+
+Los campos exportados son **ELNO**, extrapolados para visualización
+en ParaView. No representan los valores constitutivos originales
+`ELGA` en todos los subpuntos del espesor; no se incluyen
+diagnósticos de máximos. El CSV de trayectoria, los pivotes y la
+formulación Riks permanecen inalterados. Para visualizar nuevos
+campos es necesario **volver a ejecutar Riks**; los MED anteriores
+no se modifican retroactivamente. Como el programa regenera la
+carpeta del cálculo Riks seleccionado, conviene conservar cualquier
+resultado que se quiera comparar antes de volver a correrlo.
+
 ## Commands
 
 From `Columns/InelasticBuckling/`:
