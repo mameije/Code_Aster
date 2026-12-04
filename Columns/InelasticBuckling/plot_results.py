@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -39,9 +40,9 @@ STUDIES = (
 )
 INERTIA_COLORS = ("#009E73", "#E69F00", "#D55E00", "#CC79A7", "#0072B2")
 VARIABLES = (
-    ("arc_length_m", r"Nominal arc-length parameter $s$ (mm)", "arc"),
-    ("shortening_m", r"Axial shortening $\delta$ (mm)", "shortening"),
-    ("uy_mid_m", r"Midspan displacement $u_y(L/2)$ (mm)", "mid"),
+    ("arc_length_m", r"Nominal arc-length parameter $s/L$ (-)", "arc"),
+    ("shortening_m", r"Axial shortening $\delta/L$ (-)", "shortening"),
+    ("uy_mid_m", r"Midspan displacement $u_y(L/2)/L$ (-)", "mid"),
 )
 REQUIRED_COLUMNS = ("step_order", "P_MN") + tuple(v[0] for v in VARIABLES)
 
@@ -54,6 +55,82 @@ def read_csv(path: Path) -> list[dict[str, str]]:
             missing = set(REQUIRED_COLUMNS) - set(reader.fieldnames or ())
             raise ValueError(f"Columnas ausentes en {path}: {sorted(missing)}")
         return list(reader)
+
+
+def selected_lba_reference(index: int, case: dict, size_m: float,
+                           riks_folder: Path) -> tuple[int, float]:
+    """Use the stored positive LBA mode, not the solver's NUME_ORDRE.
+
+    The reference must belong to the same elastic geometry, load and
+    perfect mesh as this Riks trajectory (also for imperfect runs).
+    No Euler or first-mode fallback is permitted.
+    """
+    source = ROOT / "results" / "lba" / f"M{index:02d}"
+    csv_path = source / "Column_LBA_modes.csv"
+    case_path = source / "case.json"
+    mesh_path = source / "mesh.json"
+    shell_path = source / "shell.mail"
+    required = (csv_path, case_path, mesh_path, shell_path)
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "Falta el LBA de la misma malla para normalizar Riks: "
+            + ", ".join(missing)
+            + f". Ejecutar python3 run.py --stage lba --mesh-index {index}"
+        )
+
+    reference_case = json.loads(case_path.read_text(encoding="utf-8"))
+    reference_mesh = json.loads(mesh_path.read_text(encoding="utf-8"))
+    physical_keys = (
+        "length_m", "E_MN_m2", "nu", "flange_thickness_m",
+        "web_thickness_m", "end_plate_thickness_m",
+        "reference_force_MN", "shell_area_m2", "shell_Iy_m4",
+        "shell_Iz_m4",
+    )
+    for key in physical_keys:
+        if not math.isclose(float(case[key]), float(reference_case[key]),
+                            rel_tol=1e-10, abs_tol=1e-12):
+            raise ValueError(f"LBA y Riks incompatibles en {key}")
+    if not math.isclose(
+        float(reference_mesh["element_size_target_m"]), size_m,
+        rel_tol=0, abs_tol=1e-12
+    ):
+        raise ValueError("LBA y Riks usan diferentes tamanos de malla")
+
+    def sha256(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    # In an imperfect case, run.py retains the perfect-mesh fingerprint.
+    # In a perfect case, the Riks mesh itself must match LBA exactly.
+    expected_mesh = case.get("perfect_mesh_sha256")
+    if expected_mesh is None:
+        perfect_riks_mesh = riks_folder / "shell.mail"
+        if not perfect_riks_mesh.is_file():
+            raise FileNotFoundError(str(perfect_riks_mesh))
+        expected_mesh = sha256(perfect_riks_mesh)
+    if sha256(shell_path) != expected_mesh:
+        raise ValueError("La malla perfecta usada por Riks difiere del LBA")
+
+    with csv_path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        required_fields = {"positive_mode", "critical_load_MN", "load_factor"}
+        if not required_fields.issubset(reader.fieldnames or ()):
+            raise ValueError(f"Columnas LBA ausentes en {csv_path}")
+        rows = list(reader)
+    mode = int(case["mode_positive"])
+    matches = [row for row in rows if int(row["positive_mode"]) == mode]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Modo positivo {mode} ausente o duplicado en {csv_path}"
+        )
+    critical = float(matches[0]["critical_load_MN"])
+    factor = float(matches[0]["load_factor"])
+    if not all(math.isfinite(x) and x > 0 for x in (critical, factor)):
+        raise ValueError(f"Carga critica LBA invalida para modo {mode}")
+    if not math.isclose(critical, factor * float(case["reference_force_MN"]),
+                        rel_tol=1e-8, abs_tol=1e-12):
+        raise ValueError("Carga critica y factor LBA inconsistentes")
+    return mode, critical
 
 
 def load_curve(index: int, model: str, shape: str, label: str,
@@ -79,9 +156,14 @@ def load_curve(index: int, model: str, shape: str, label: str,
     orders = [int(row["step_order"]) for row in data]
     if any(b <= a for a, b in zip(orders, orders[1:])):
         raise ValueError(f"Ordenes Riks duplicados o no crecientes: {path}")
-    loads = [float(row["P_MN"]) for row in data]
+    size = float(mesh["element_size_target_m"])
+    length = float(case["length_m"])
+    if not all(math.isfinite(v) and v > 0 for v in (size, length)):
+        raise ValueError(f"Longitud o tamano de malla invalidos en {folder}")
+    mode, critical = selected_lba_reference(index, case, size, folder)
+    loads = [float(row["P_MN"]) / critical for row in data]
     abscissas = {
-        key: [1000. * float(row[key]) for row in data]
+        key: [float(row[key]) / length for row in data]
         for key, _, _ in VARIABLES
     }
     if not all(math.isfinite(v) for seq in (loads, *abscissas.values()) for v in seq):
@@ -94,12 +176,10 @@ def load_curve(index: int, model: str, shape: str, label: str,
             raise ValueError(f"Inercia fisica negativa en {path}")
     else:
         print(f"INERCIA NO DISPONIBLE: {path}", flush=True)
-    size = float(mesh["element_size_target_m"])
-    if not math.isfinite(size) or size <= 0:
-        raise ValueError(f"Tamano de malla invalido en {mesh_file}")
     return dict(
         label=label, shape=shape, color=color, style=style,
         case=case, size_m=size, x=abscissas, y=loads, counts=counts,
+        mode_positive=mode, critical_load_mn=critical,
     )
 
 
@@ -124,6 +204,12 @@ def check_compatible(curves: list[dict]) -> float:
         keys += ("yield_stress_MN_m2", "tangent_modulus_MN_m2")
     for curve in curves[1:]:
         other = curve["case"]
+        if curve["mode_positive"] != first["mode_positive"]:
+            raise ValueError("Modos positivos LBA distintos entre trayectorias")
+        if not math.isclose(curve["critical_load_mn"],
+                            first["critical_load_mn"],
+                            rel_tol=1e-10, abs_tol=1e-12):
+            raise ValueError("Referencias Pcr,LBA distintas entre trayectorias")
         if other["material_model"] != model:
             raise ValueError("No se pueden comparar distintas leyes constitutivas")
         # COQUE_NCOU influye en la respuesta elastoplastica, no solo en la salida.
@@ -192,7 +278,7 @@ def configure_matplotlib():
 
 def format_axes(ax, xlabel: str) -> None:
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(r"Load $P$ (MN)")
+    ax.set_ylabel(r"Normalized load $P/P_{\mathrm{cr,LBA}}^{(k)}$ (-)")
     ax.axhline(0, color="0.65", linewidth=0.7)
     ax.grid(True, alpha=0.25)
     ax.set_axisbelow(True)
@@ -218,7 +304,11 @@ def draw(curves: list[dict], index: int, model: str,
     inertia_title = (
         f"{profile} — Tangent stiffness inertia · Mesh Size = {size_mm:g} mm")
     ncou = curves[0]["case"]["riks"].get("coque_ncou", 1)
-    caption = f"Material: {model.upper()} | COQUE_NCOU: {ncou}"
+    mode = curves[0]["mode_positive"]
+    critical = curves[0]["critical_load_mn"]
+    caption = (f"Material: {model.upper()} | COQUE_NCOU: {ncou}"
+               + rf" | $k={mode}$, $P_{{\mathrm{{cr,LBA}}}}^{{(k)}}"
+                 rf"=\mathrm{{{critical:.6g}}}$ MN")
     imperfect = next((c for c in curves if c["shape"] == "imperfect"), None)
     if imperfect is not None:
         caption += (rf" | Initial imperfection: "
