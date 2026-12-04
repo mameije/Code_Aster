@@ -143,17 +143,25 @@ def check_material_parameters(r: dict, material: dict) -> None:
         if any(type(v) not in (int, float) or not math.isfinite(v)
                for v in (sy, proof, offset, n)):
             raise ValueError("All smooth steel inputs must be finite numbers")
-        if not (0. < sy < proof and offset > 0. and 2. < n <= 12.):
+        if not (0. < sy < proof and offset > 0. and n > 0.):
             raise ValueError(
                 "SMOOTH requires 0 < proportional_limit < proof_stress, "
-                "positive proof plastic strain and 2 < exponent <= 12")
-        if not math.isfinite(smooth_power_coefficient(material)):
-            raise ValueError("Nonfinite ECRO_PUIS coefficient; revise smooth steel inputs")
+                "positive proof plastic strain and exponent > 0")
+        # Accept any positive real exponent, including n=1 and fractions.
+        # Extreme combinations can overflow the calibrated coefficient.
+        try:
+            coeff = smooth_power_coefficient(material)
+        except (OverflowError, ZeroDivisionError):
+            raise ValueError("ECRO_PUIS coefficient is not representable") from None
+        if not (math.isfinite(coeff) and coeff > 0.):
+            raise ValueError("ECRO_PUIS coefficient must be finite and positive")
 
 
 def smooth_power_coefficient(material: dict) -> float:
     """Calibrate ECRO_PUIS A_PUIS from the proportional limit and proof strain.
 
+    For n=1 the uniaxial response is bilinear; the independent BILINEAR
+    model remains available with its separately specified tangent modulus.
     In the native material model, SY is the proportional limit and
     coincides with the onset of plastic flow. For sigma >= SY:
       epsilon = sigma/E + a*SY/E*((sigma-SY)/SY)**n.
