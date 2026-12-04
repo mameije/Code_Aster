@@ -226,36 +226,35 @@ The recorded `arc_length_m=INST/arc_scale_factor` is a solver
 continuation parameter, **not** a physical point displacement; its
 metric is mesh-dependent and the initial step settings require calibration.
 
-### Simetria de Newton y MUMPS
+### Newton tangent symmetry and MUMPS factorization
 
-En `parameters.json`, modificar **un solo valor** para elegir el
-tipo de matriz utilizado en todo el calculo Riks:
+The `parameters.json` file provides **one switch** for the whole Riks
+solution. Only the following values are accepted:
 
 ```json
 "matrix_symmetry": "SYM"
 ```
 
-| Valor | Newton (`MATR_RIGI_SYME`) | MUMPS (`TYPE_RESOL`) | Conteo de pivotes |
+| JSON value | Newton (`MATR_RIGI_SYME`) | MUMPS (`TYPE_RESOL`) | Negative-pivot diagnostics |
 | --- | --- | --- | --- |
-| `"SYM"` | `"OUI"` | `"SYMGEN"` | Si |
-| `"NONSYM"` | `"NON"` | `"NONSYM"` | No |
+| `"SYM"` | `"OUI"` | `"SYMGEN"` | Enabled |
+| `"NONSYM"` | `"NON"` | `"NONSYM"` | Disabled |
 
-- **SYM** conserva el procedimiento de C03: factorizacion simetrica
-  indefinida, `ELIM_LAGR="NON"`, `NPREC=8`, `INFO=2` e
-  `INFO_DBG="FACTOR"`. Al finalizar, `pivot_tracking.py` agrega
-  las columnas de inercia al CSV.
-- **NONSYM** utiliza la matriz tangente no simetrizada con factorizacion
-  MUMPS general. No se calculan ni se agregan columnas de inercia,
-  porque los pivotes de LU no representan el numero de autovalores
-  negativos.
-- Los valores no reconocidos se rechazan antes de lanzar Code_Aster.
-  No existe un segundo interruptor para los pivotes: dependen
-  exclusivamente de esta opcion.
+- **SYM** retains the C03 symmetric-indefinite factorization settings:
+  `ELIM_LAGR="NON"`, `NPREC=8`, `INFO=2`, and
+  `INFO_DBG="FACTOR"`. The `pivot_tracking.py` script extracts
+  negative-pivot counts from the solver log and appends the inertia
+  columns to the equilibrium-path CSV.
+- **NONSYM** uses the unsymmetrized Newton tangent with general MUMPS
+  factorization. No inertia columns are produced: LU pivots do not
+  measure the negative inertia of a symmetric tangent.
+- The input is validated before running Code_Aster. No separate
+  `pivot_diagnostics` switch is needed; diagnostics follow
+  `matrix_symmetry` automatically.
 
-**Atencion:** `run.py --stage riks` prepara de nuevo la carpeta de
-resultados de la malla elegida. Si se cambia SYM por NONSYM y se
-recalcula el mismo caso, se reemplazan los resultados anteriores.
-Conservar una copia antes de comparar ambas opciones.
+**Results caution:** `run.py --stage riks` recreates the selected
+result directory. To compare SYM and NONSYM runs, copy the first
+result directory before launching the second one.
 
 The separate `pivot_tracking.py` processor reads the finished
 `.mess` file, discards failed/unarchived attempts, and matches each
@@ -303,13 +302,14 @@ When inertia diagnostics are enabled, it also contains
 `negative_pivots`, `lagrange_dofs`, and
 `negative_eigenvalues`.
 
-## Integración en el espesor y campos MED de Riks
+## Through-thickness integration and Riks MED output
 
-El parámetro `riks.coque_ncou` de `parameters.json` determina
-el número de **capas de integración** en el espesor de las cáscaras
-`COQUE_3D` (argumento `COQUE_NCOU` de `AFFE_CARA_ELEM`).
-Se aplica el mismo entero positivo a ambas alas, al alma y a las placas
-transversales de extremo; no cambia la malla ni los grados de libertad.
+The `riks.coque_ncou` parameter in `parameters.json` specifies
+the number of **through-thickness integration layers** for the
+`COQUE_3D` shells (`COQUE_NCOU` in `AFFE_CARA_ELEM`).
+The same positive integer is used for both flanges, the web, and
+the transverse end plates. It does not change the mesh or degrees
+of freedom.
 
 ```json
 "riks": {
@@ -317,73 +317,73 @@ transversales de extremo; no cambia la malla ni los grados de libertad.
 }
 ```
 
-**Valor predeterminado 1**: reproduce la integración de los cálculos
-anteriores (tres puntos Simpson en el espesor). Ejemplos: 3 capas
-corresponden a 7 niveles geométricos distintos y 5 capas a 11.
-Aumentar `COQUE_NCOU` modifica la integración constitutiva y,
-por tanto, **puede cambiar la solución de Riks**; no es solo una opción gráfica.
-El parámetro afecta exclusivamente a Riks: ni el LBA, ni la generación
-de imperfecciones, ni el ensayo elástico de torsión cambian.
+The default value, **1**, preserves the previous three-point Simpson
+integration. Three layers give seven distinct geometric levels,
+and five layers give eleven. Increasing `COQUE_NCOU` changes
+constitutive integration and **may change the Riks solution**;
+it is not merely a visualization option. It affects only Riks,
+not LBA, imperfection generation, or the elastic torsion test.
 
-Después de cada corrida Riks exitosa, `Column_Riks.med` conserva
-`DEPL` e incorpora, para cada estado convergido archivado:
+For every archived converged state, `Column_Riks.med` retains `DEPL`
+and exports the following through-thickness fields:
 
-| Nivel de todo el espesor | Tensiones | Von Mises | Deformación plástica equivalente |
+| Through-thickness position | Stress | von Mises stress | Equivalent plastic strain |
 | --- | --- | --- | --- |
-| `INF` (cara inferior) | `RIKS_INF_SIGM` | `RIKS_INF_SIEQ` | `RIKS_INF_PEEQ` |
-| `MOY` (plano medio) | `RIKS_MOY_SIGM` | `RIKS_MOY_SIEQ` | `RIKS_MOY_PEEQ` |
-| `SUP` (cara superior) | `RIKS_SUP_SIGM` | `RIKS_SUP_SIEQ` | `RIKS_SUP_PEEQ` |
+| `INF` (bottom surface) | `RIKS_INF_SIGM` | `RIKS_INF_SIEQ` | `RIKS_INF_PEEQ` |
+| `MOY` (mid-surface) | `RIKS_MOY_SIGM` | `RIKS_MOY_SIEQ` | `RIKS_MOY_PEEQ` |
+| `SUP` (top surface) | `RIKS_SUP_SIGM` | `RIKS_SUP_SIEQ` | `RIKS_SUP_PEEQ` |
 
-En los casos `BILINEAR` y `SMOOTH`, la componente
-`V1` de `VARI_ELNO` representa la deformación plástica
-equivalente acumulada (PEEQ). Para `ELASTIC`, la plasticidad
-no existe y se omiten los tres campos PEEQ.
+For `BILINEAR` and `SMOOTH`, component `V1` of `VARI_ELNO`
+represents accumulated equivalent plastic strain (PEEQ).
+For `ELASTIC`, plastic strain does not exist and no PEEQ
+fields are exported.
 
-El programa selecciona los **extremos de todo el espesor**, no los
-extremos de la primera capa: `INF` de la capa 1 y `SUP`
-de la capa `COQUE_NCOU`. En el centro de un número impar de
-capas utiliza `MOY` de la capa central. Con un número
-par, el plano medio cae sobre una interfaz entre capas: se extrae
-`SUP` de la capa central inferior, sin promediar dos estados
-constitutivos eventualmente diferentes. La dirección `INF/SUP`
-es la normal local a cada placa, no la dirección global Z.
+The selection spans the **full shell thickness**, rather than
+only the first integration layer: `INF` is taken from layer 1,
+and `SUP` from layer `COQUE_NCOU`. For odd layer counts,
+the mid-surface uses `MOY` of the middle layer.
+For even layer counts, the mid-surface lies on a layer interface:
+`SUP` of the lower central layer is exported without averaging
+the potentially different constitutive states on both sides.
+`INF/SUP` refer to the local shell normal, not global Z.
 
-Los campos exportados son **ELNO**, extrapolados para visualización
-en ParaView. No representan los valores constitutivos originales
-`ELGA` en todos los subpuntos del espesor; no se incluyen
-diagnósticos de máximos. El CSV de trayectoria, los pivotes y la
-formulación Riks permanecen inalterados. Para visualizar nuevos
-campos es necesario **volver a ejecutar Riks**; los MED anteriores
-no se modifican retroactivamente. Como el programa regenera la
-carpeta del cálculo Riks seleccionado, conviene conservar cualquier
-resultado que se quiera comparar antes de volver a correrlo.
+The exported fields are nodally extrapolated **ELNO** fields for
+ParaView visualization, not raw **ELGA** values at every integration
+point. No Gauss-point maxima are reported. The equilibrium-path CSV,
+pivot diagnostics, and Riks formulation are unchanged.
+Recomputing Riks is required to obtain these fields in an existing
+case, because previously generated MED files are not updated.
+Save any results needed for comparison before rerunning a case.
 
-## Normalizacion de las figuras Riks
+## Normalized Riks plots
 
-Las tres comparaciones de trayectoria y las tres figuras de inercia usan
-abscisas adimensionales `s/L`, `delta/L` y `u_y(L/2)/L`,
-y ordenada `P/P_cr,LBA^(k)`, con `k=imperfection.mode_positive`
-almacenado en el `case.json` de cada corrida. El valor
-`P_cr,LBA^(k)` se lee de `results/lba/Mxx/Column_LBA_modes.csv`
-en la fila `positive_mode=k` y la columna `critical_load_MN`.
-No se utiliza `NUME_ORDRE` como indice del modo ni se sustituye
-la carga critica por Euler o por el primer autovalor.
+The three equilibrium plots and three tangent-inertia plots use
+dimensionless abscissas `s/L`, `delta/L`, and `u_y(L/2)/L`,
+and the ordinate `P/P_cr,LBA^(k)`, where `k` is the positive
+LBA mode selected by `imperfection.mode_positive` and stored
+in each Riks `case.json`.
 
-Para comparar geometria perfecta e imperfecta, ambas deben compartir
-el modo positivo, la referencia LBA, la geometria y la misma malla
-perfecta. Se verifican los datos de `case.json`, la malla de origen
-y la carga critica de la fila seleccionada. El LBA de esa malla es
-necesario incluso si se calculo Riks sobre geometria perfecta sin
-imperfeccion. Si falta o no es compatible, el posproceso se detiene
-con un mensaje explicito; no se inventa una carga critica.
+The reference load `P_cr,LBA^(k)` is taken from
+`results/lba/Mxx/Column_LBA_modes.csv`, using the row
+`positive_mode=k` and column `critical_load_MN`.
+`NUME_ORDRE` is **not** the positive-mode index.
+Neither Euler's critical load nor the first LBA mode is used
+as a fallback.
 
-`s/L` normaliza el parametro nominal de longitud de arco, que sigue
-siendo dependiente de la metrica de pilotaje y de la malla, y no debe
-confundirse con un desplazamiento puntual. Las tablas CSV originales
-de Riks mantienen las magnitudes dimensionales; la normalizacion
-se realiza exclusivamente al generar las figuras con
+Perfect and imperfect trajectories must share the same selected
+positive mode, LBA reference load, geometry, and original perfect
+mesh. The plotting script checks their `case.json` data,
+mesh provenance, and reference critical load. The matching LBA
+results are required even for a perfect-column Riks run;
+missing or incompatible references cause an explicit error.
+
+`s/L` is a dimensionless version of the nominal arc-length
+parameter. It remains dependent on the continuation metric and
+mesh and must not be interpreted as a physical nodal displacement.
+The original Riks CSV data retain their dimensional values;
+normalization is applied only when plots are generated using
 `python3 run.py --stage figures --mesh-index N`.
-No hay que volver a ejecutar Riks si ya se dispone del LBA compatible.
+Riks does not need to be rerun if compatible LBA results exist.
 
 ## Commands
 
@@ -440,11 +440,11 @@ between two archived cases is rejected rather than silently combined.
 
 | Equilibrium output | Tangent-inertia output | Abscissa |
 | --- | --- | --- |
-| `Mxx_P_vs_arc.svg` | `Mxx_inertia_vs_arc.svg` | Nominal arc parameter $s$ (mm) |
-| `Mxx_P_vs_shortening.svg` | `Mxx_inertia_vs_shortening.svg` | Axial shortening $\delta=-u_x(\mathrm{REF_B})$ (mm) |
-| `Mxx_P_vs_mid.svg` | `Mxx_inertia_vs_mid.svg` | Midspan lateral displacement $u_y(\mathrm{MID_WEB})$ (mm) |
+| `Mxx_P_vs_arc.svg` | `Mxx_inertia_vs_arc.svg` | Nominal arc parameter $s/L$ (-) |
+| `Mxx_P_vs_shortening.svg` | `Mxx_inertia_vs_shortening.svg` | Axial shortening $\delta/L=-u_x(\mathrm{REF_B})/L$ (-) |
+| `Mxx_P_vs_mid.svg` | `Mxx_inertia_vs_mid.svg` | Midspan lateral displacement $u_y(\mathrm{MID_WEB})/L$ (-) |
 
-The ordinate is the compressive force $P$ in MN. The curves use the
+The ordinate is the normalized compressive load $P/P_{\mathrm{cr,LBA}}^{(k)}$ (-). The curves use the
 **archived convergence order**, without sorting, interpolation or
 smoothing. The midspan displacement is measured relative to each
 model's **initial mesh**: for the imperfect model it does not include
