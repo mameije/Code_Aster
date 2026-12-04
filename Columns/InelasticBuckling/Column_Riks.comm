@@ -7,8 +7,9 @@ only when imperfection.amplitude_over_L is nonzero.
 Constitutive model options:
   ELASTIC: ELAS.
   BILINEAR: VMIS_ISOT_LINE, bilinear isotropic hardening.
-  SMOOTH: VMIS_ISOT_PUIS, power-law isotropic hardening with
-          a continuous uniaxial tangent at first yield for n > 1.
+  SMOOTH: VMIS_ISOT_PUIS, power-law isotropic hardening for n > 0.
+          For n=1 the uniaxial response is bilinear; for n>1 the
+          uniaxial tangent is continuous at first yield.
 When enabled, Newton/MUMPS factorizations provide inertia diagnostics.
 There is no automatic switching to a secondary equilibrium branch.
 Units: MN-m-s.
@@ -71,10 +72,11 @@ elif material_model == "SMOOTH":
     coeff = float(p["smooth_power_coefficient"])
     exponent = float(p["smooth_power_exponent"])
     if not (sigma_p > 0. and math.isfinite(coeff) and coeff > 0.
-            and math.isfinite(exponent) and exponent > 2.):
+            and math.isfinite(exponent) and exponent > 0.):
         raise ValueError("Invalid SMOOTH steel power-law parameters")
-    # Native von Mises plasticity, with C2 continuous uniaxial
-    # stress-strain response at onset when the exponent is > 2.
+    # Native von Mises plasticity with a calibrated power-law hardening.
+    # n=1: bilinear uniaxial response; n>1: continuous tangent at onset.
+    # n>2: continuity also holds for the second derivative.
     # SY is the proportional limit; within this elastoplastic law it
     # also marks the first onset of plastic deformation.
     # Code_Aster regularizes the power-law hardening very near p=0.
