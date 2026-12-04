@@ -202,8 +202,9 @@ def check_riks_parameters(r: dict) -> None:
     value = r["step_increase_percent"]
     if type(value) not in (int, float) or not 0. <= value < math.inf:
         raise ValueError("riks.step_increase_percent must be nonnegative")
-    if type(r["pivot_diagnostics"]) is not bool:
-        raise ValueError("riks.pivot_diagnostics must be boolean")
+    # Un solo selector controla Newton, MUMPS y el diagnostico de pivotes.
+    if r.get("matrix_symmetry") not in ("SYM", "NONSYM"):
+        raise ValueError("riks.matrix_symmetry must be SYM or NONSYM")
 
 
 def euler_references(p: dict) -> dict:
@@ -457,8 +458,9 @@ def execute(folder: Path, stage: str, solver: str) -> None:
             raise RuntimeError("The normalized imperfect mesh was not exported")
     elif stage == "riks":
         case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
-        if case["riks"]["pivot_diagnostics"]:
-            # C03 workflow: only converged states, actual Lagrange baseline.
+        if case["riks"]["matrix_symmetry"] == "SYM":
+            # Solo la factorizacion simetrica permite contar pivotes negativos.
+            # En NONSYM el CSV conserva solo las variables de la trayectoria.
             add_pivot_columns(folder, stem)
     print("SOLVED:", folder, flush=True)
 
