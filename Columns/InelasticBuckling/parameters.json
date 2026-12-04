@@ -13,14 +13,15 @@
   "material": {
     "E_MN_m2": 200000,
     "nu": 0.3,
+    
     "bilinear": {
-      "yield_stress_MN_m2": 235,
+      "yield_stress_MN_m2": 250,
       "tangent_modulus_MN_m2": 2000
     },
     "smooth": {
-      "proportional_limit_MN_m2": 200,
-      "proof_stress_MN_m2": 235,
+      "proof_stress_MN_m2": 250,
       "proof_plastic_strain": 0.002,
+      "proportional_limit_MN_m2": 125,
       "exponent": 3
     }
   },
@@ -47,11 +48,11 @@
     "coque_ncou": 1,
     "step_mode": "AUTO",
     "total_arc_length_m": 0.03,
-    "initial_arc_step_m": 0.00005,
+    "initial_arc_step_m": 0.00001,
     "fixed_arc_step_m": 0.005,
-    "min_arc_step_m": 0.000001,
+    "min_arc_step_m": 0.00000001,
     "max_arc_step_m": 0.00005,
-    "max_steps": 50,
+    "max_steps": 60,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
     "step_increase_percent": 20,
@@ -64,6 +65,6 @@
   },
   "imperfection": {
     "mode_positive": 2,
-    "amplitude_over_L": 0.000092685
+    "amplitude_over_L": 0.001
   }
 }
