@@ -303,7 +303,7 @@ python3 run.py --stage riks --mesh-index 3
 ```
 
 To check generated input without running Code_Aster, add
-`--prepare-only` to any command. When `alpha\ne0`, preparation of
+`--prepare-only` to a solver stage (not to the figures stage). When `alpha\ne0`, preparation of
 the imperfect stage still requires existing compatible LBA files,
 and preparation of Riks still requires the completed imperfection stage.
 
@@ -313,6 +313,67 @@ The Riks results are separated by constitutive model and geometry. The same layo
 `results/riks/smooth/perfect/Mxx`, and
 `results/riks/smooth/imperfect/Mxx`.
 The imperfection stage is under `results/imperfection/Mxx`.
+
+
+## Riks figures: three separate abscissas
+
+Following the conventions in Verification/C03, one postprocessing command
+generates three separate equilibrium plots and three corresponding
+tangent-inertia plots (when inertia data exist). From
+`Columns/InelasticBuckling/`:
+
+```bash
+python3 run.py --stage figures --mesh-index 3
+# Equivalent standalone command:
+python3 plot_results.py --mesh-index 3
+# All configured meshes for which a trajectory exists:
+python3 run.py --stage figures
+```
+
+The figures compare all available **perfect** and **imperfect**
+Riks trajectories for the material model selected in
+`parameters.json` (`riks.material_model`). The source data are read
+from both results folders, irrespective of the current imperfection
+amplitude selected in the JSON. Incompatible geometry or material
+between two archived cases is rejected rather than silently combined.
+
+| Equilibrium output | Tangent-inertia output | Abscissa |
+| --- | --- | --- |
+| `Mxx_P_vs_arc.svg` | `Mxx_inertia_vs_arc.svg` | Nominal arc parameter $s$ (mm) |
+| `Mxx_P_vs_shortening.svg` | `Mxx_inertia_vs_shortening.svg` | Axial shortening $\delta=-u_x(\mathrm{REF_B})$ (mm) |
+| `Mxx_P_vs_mid.svg` | `Mxx_inertia_vs_mid.svg` | Midspan lateral displacement $u_y(\mathrm{MID_WEB})$ (mm) |
+
+The ordinate is the compressive force $P$ in MN. The curves use the
+**archived convergence order**, without sorting, interpolation or
+smoothing. The midspan displacement is measured relative to each
+model's **initial mesh**: for the imperfect model it does not include
+the imposed initial geometric deviation.
+
+Inertia panels use the C03 convention: colors show intervals of equal
+physical negative-inertia count, while **open circles joined by a black
+segment** bracket changes between successive converged states. These
+segments are not estimates of an exact bifurcation state. If a
+trajectory lacks the `negative_eigenvalues` column, the corresponding
+panel states that inertia is unavailable. If all trajectories lack
+inertia, no inertia figures are produced.
+
+The files are saved under `results/plots/<material>/`, which is ignored
+by Git. Figures have the agreed titles
+"HEB 200 — Inelastic Buckling · Mesh Size = 50 mm" and
+"HEB 200 — Tangent stiffness inertia · Mesh Size = 50 mm"
+for the M03 target size; the mesh identifier appears only in
+the filenames. The typography is Latin Modern Roman with Computer
+Modern mathematics. Modify font sizes, line styles, colors, point sizes,
+figure dimensions and output formats at the start of `plot_results.py`.
+The default output is vector SVG with fonts converted to paths; add
+`"pdf"` and/or `"png"` to `OUTPUT_FORMATS` for additional formats.
+
+This stage **does not invoke Code_Aster, alter CSV files, delete other
+results, or recover a missing CSV from a failed solver run**. An
+explicitly selected mesh with no trajectory causes an error; the
+all-mesh command skips meshes with no trajectory. Critical-load
+comparisons using Shanley's tangent and reduced moduli remain
+independent calculations and are not hard-coded into the figures.
 
 ## Validation status
 
