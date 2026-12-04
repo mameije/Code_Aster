@@ -21,8 +21,8 @@
     "smooth": {
       "proof_stress_MN_m2": 250,
       "proof_plastic_strain": 0.002,
-      "proportional_limit_MN_m2": 125,
-      "exponent": 3
+      "proportional_limit_MN_m2": 200,
+      "exponent": 2.01
     }
   },
   "mesh": {
@@ -36,7 +36,7 @@
   "reference_force_MN": 1,
   "lba_num_modes": 12,
   "resources": {
-    "ncpus": 1,
+    "ncpus": 2,
     "mpi_nbcpu": 8,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
@@ -47,12 +47,12 @@
   "riks": {
     "coque_ncou": 1,
     "step_mode": "AUTO",
-    "total_arc_length_m": 0.03,
-    "initial_arc_step_m": 0.00001,
-    "fixed_arc_step_m": 0.005,
-    "min_arc_step_m": 0.00000001,
-    "max_arc_step_m": 0.00005,
-    "max_steps": 60,
+    "total_arc_length_m": 0.005,
+    "initial_arc_step_m": 0.0001,
+    "fixed_arc_step_m": 0.0001,
+    "min_arc_step_m": 0.00001,
+    "max_arc_step_m": 0.00025,
+    "max_steps": 100,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
     "step_increase_percent": 20,
@@ -65,6 +65,6 @@
   },
   "imperfection": {
     "mode_positive": 2,
-    "amplitude_over_L": 0.001
+    "amplitude_over_L": 0.0000001
   }
 }
