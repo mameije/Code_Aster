@@ -339,6 +339,33 @@ no se modifican retroactivamente. Como el programa regenera la
 carpeta del cálculo Riks seleccionado, conviene conservar cualquier
 resultado que se quiera comparar antes de volver a correrlo.
 
+## Normalizacion de las figuras Riks
+
+Las tres comparaciones de trayectoria y las tres figuras de inercia usan
+abscisas adimensionales `s/L`, `delta/L` y `u_y(L/2)/L`,
+y ordenada `P/P_cr,LBA^(k)`, con `k=imperfection.mode_positive`
+almacenado en el `case.json` de cada corrida. El valor
+`P_cr,LBA^(k)` se lee de `results/lba/Mxx/Column_LBA_modes.csv`
+en la fila `positive_mode=k` y la columna `critical_load_MN`.
+No se utiliza `NUME_ORDRE` como indice del modo ni se sustituye
+la carga critica por Euler o por el primer autovalor.
+
+Para comparar geometria perfecta e imperfecta, ambas deben compartir
+el modo positivo, la referencia LBA, la geometria y la misma malla
+perfecta. Se verifican los datos de `case.json`, la malla de origen
+y la carga critica de la fila seleccionada. El LBA de esa malla es
+necesario incluso si se calculo Riks sobre geometria perfecta sin
+imperfeccion. Si falta o no es compatible, el posproceso se detiene
+con un mensaje explicito; no se inventa una carga critica.
+
+`s/L` normaliza el parametro nominal de longitud de arco, que sigue
+siendo dependiente de la metrica de pilotaje y de la malla, y no debe
+confundirse con un desplazamiento puntual. Las tablas CSV originales
+de Riks mantienen las magnitudes dimensionales; la normalizacion
+se realiza exclusivamente al generar las figuras con
+`python3 run.py --stage figures --mesh-index N`.
+No hay que volver a ejecutar Riks si ya se dispone del LBA compatible.
+
 ## Commands
 
 From `Columns/InelasticBuckling/`:
