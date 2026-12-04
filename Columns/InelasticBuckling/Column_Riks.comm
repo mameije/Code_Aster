@@ -143,17 +143,23 @@ elif r["step_mode"] == "FIXED":
 else:
     raise ValueError("step_mode must be AUTO or FIXED")
 
-# Inertia counting requires a real symmetric Newton tangent and
-# the symmetric indefinite MUMPS factorization with retained multipliers.
-pivots = bool(r["pivot_diagnostics"])
+# Una sola opcion del JSON define ambos algoritmos; no se pueden mezclar.
+# SYM: Newton simetrico + MUMPS SYMGEN; permite contar pivotes negativos.
+# NONSYM: Newton no simetrico + MUMPS NONSYM; sin diagnostico de inercia.
+symmetry = r["matrix_symmetry"]
+if symmetry not in ("SYM", "NONSYM"):
+    raise ValueError("matrix_symmetry must be SYM or NONSYM")
+symmetric = symmetry == "SYM"
 newton = _F(MATRICE="TANGENTE", REAC_ITER=1,
-    MATR_RIGI_SYME="OUI" if pivots else "NON")
-solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN" if pivots else "NONSYM")
-extra = {}
-if pivots:
+    MATR_RIGI_SYME="OUI" if symmetric else "NON")
+if symmetric:
+    # Conservar los multiplicadores para descontar su contribucion a la inercia.
     solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN",
         ELIM_LAGR="NON", NPREC=8)
-    extra.update(INFO=2, INFO_DBG="FACTOR")
+    extra = dict(INFO=2, INFO_DBG="FACTOR")
+else:
+    solver = _F(METHODE="MUMPS", TYPE_RESOL="NONSYM")
+    extra = {}
 
 result = STAT_NON_LINE(
     MODELE=model, CHAM_MATER=material, CARA_ELEM=section,
