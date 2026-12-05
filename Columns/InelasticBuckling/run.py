@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 from generate_mesh import generate_mesh
 from pivot_tracking import add_pivot_columns
@@ -112,10 +113,10 @@ def check_imperfection_parameters(p: dict) -> None:
     """Validate a signed modal amplitude and selected positive LBA index."""
     imp = p["imperfection"]
     mode, alpha = imp["mode_positive"], imp["amplitude_over_L"]
-    if type(p["lba_num_modes"]) is not int or p["lba_num_modes"] < 1:
-        raise ValueError("lba_num_modes must be a positive integer")
-    if type(mode) is not int or not 1 <= mode <= p["lba_num_modes"]:
-        raise ValueError("imperfection.mode_positive must select a requested positive mode")
+    # A stored positive mode may remain valid after lba_num_modes changes.
+    # Actual mode availability is checked against the existing LBA CSV.
+    if type(mode) is not int or mode < 1:
+        raise ValueError("imperfection.mode_positive must be a positive integer")
     if type(alpha) not in (int, float) or not math.isfinite(alpha):
         raise ValueError("imperfection.amplitude_over_L must be a finite signed number")
 
@@ -297,18 +298,6 @@ def checksum(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def matching_lba(case: dict, lba_case: dict) -> None:
-    """Reject modal sources generated with incompatible section inputs."""
-    for key in (
-        "length_m", "E_MN_m2", "nu", "flange_thickness_m",
-        "web_thickness_m", "end_plate_thickness_m",
-        "reference_force_MN", "shell_area_m2", "shell_Iy_m4",
-        "shell_Iz_m4",
-    ):
-        if case[key] != lba_case.get(key):
-            raise ValueError("Existing LBA is inconsistent with " + key)
-
-
 def select_modal_source(p: dict, case: dict, folder: Path,
                         perfect_mesh: Path, index: int) -> None:
     """Map the positive-mode CSV index to the true MED NUME_ORDRE."""
@@ -316,14 +305,13 @@ def select_modal_source(p: dict, case: dict, folder: Path,
     med = source / "Column_LBA.med"
     table = source / "Column_LBA_modes.csv"
     lba_mesh = source / "shell.mail"
-    lba_case_path = source / "case.json"
-    if not all(x.is_file() for x in (med, table, lba_mesh, lba_case_path)):
+    if not all(x.is_file() for x in (med, table, lba_mesh)):
         raise FileNotFoundError(
             f"M{index:02d}: missing LBA outputs; run --stage lba first")
     if checksum(perfect_mesh) != checksum(lba_mesh):
         raise ValueError("LBA mesh and current perfect mesh differ")
-    matching_lba(case, json.loads(
-        lba_case_path.read_text(encoding="utf-8")))
+    # Only mesh identity and an existing positive mode matter when
+    # reusing the LBA eigenvector as a prescribed geometric imperfection.
     with table.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     modes = {int(row["positive_mode"]): row for row in rows}
@@ -363,7 +351,7 @@ def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
         raise ValueError("The stored imperfection has a different signed amplitude")
     if checksum(perfect_mesh) != src_case["perfect_mesh_sha256"]:
         raise ValueError("The stored imperfection belongs to another mesh")
-    matching_lba(case, src_case)
+    # Do not demand equal E, nu or LBA reference load for geometric reuse.
     requested = abs(alpha) * case["length_m"]
     if not math.isclose(metadata["actual_max_m"], requested,
                         rel_tol=1.e-6, abs_tol=1.e-8):
@@ -377,7 +365,11 @@ def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
 
 
 def prepare(p: dict, stage: str, index: int) -> Path:
-    """Build the target-size mesh and inputs for one selected analysis."""
+    """Prepare in a sibling staging folder; preserve old results on failure.
+
+    The temporary folder shares the final folder's parent, so relative
+    LBA paths stored in case.json remain valid after promotion.
+    """
     if stage == "riks":
         material = p["riks"]["material_model"].lower()
         shape = ("perfect" if p["imperfection"]["amplitude_over_L"] == 0.
@@ -387,51 +379,77 @@ def prepare(p: dict, stage: str, index: int) -> Path:
         folder = ROOT / "results" / stage / f"M{index:02d}"
     if folder.is_symlink():
         raise RuntimeError("Refusing to replace a result symlink")
-    if folder.exists():
-        shutil.rmtree(folder)
-    folder.mkdir(parents=True)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(
+        prefix=f".{folder.name}.prepare-", dir=folder.parent))
+    try:
+        g = p["geometry"]
+        config = STAGES[stage]
+        size = float(p["mesh"]["element_sizes_m"][index - 1])
+        end_plate_thickness = (
+            float(g["web_thickness_m"]) *
+            float(g["end_plate_thickness_ratio_to_web"])
+            if config["end_plates"] else 0.
+        )
 
-    g = p["geometry"]
-    config = STAGES[stage]
-    size = float(p["mesh"]["element_sizes_m"][index - 1])
-    end_plate_thickness = (
-        float(g["web_thickness_m"]) *
-        float(g["end_plate_thickness_ratio_to_web"])
-        if config["end_plates"] else 0.
-    )
+        stats = generate_mesh(
+            staging / "shell.mail", float(g["length_m"]), g,
+            {"element_size_m": size},
+            end_plate_thickness_m=end_plate_thickness,
+        )
+        case = prepare_case_data(p, stage, stats, end_plate_thickness)
+        if stage == "imperfection":
+            select_modal_source(p, case, staging, staging / "shell.mail", index)
+        elif stage == "riks" and p["imperfection"]["amplitude_over_L"] != 0.:
+            apply_imperfect_mesh(p, case, staging, staging / "shell.mail", index)
+        (staging / "case.json").write_text(
+            json.dumps(case, indent=2) + "\n", encoding="utf-8")
+        (staging / "mesh.json").write_text(
+            json.dumps(stats, indent=2) + "\n", encoding="utf-8")
 
-    stats = generate_mesh(
-        folder / "shell.mail", float(g["length_m"]), g,
-        {"element_size_m": size},
-        end_plate_thickness_m=end_plate_thickness,
-    )
-    case = prepare_case_data(p, stage, stats, end_plate_thickness)
-    if stage == "imperfection":
-        select_modal_source(p, case, folder, folder / "shell.mail", index)
-    elif stage == "riks" and p["imperfection"]["amplitude_over_L"] != 0.:
-        apply_imperfect_mesh(p, case, folder, folder / "shell.mail", index)
-    (folder / "case.json").write_text(
-        json.dumps(case, indent=2) + "\n", encoding="utf-8")
-    (folder / "mesh.json").write_text(
-        json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+        stem = config["stem"]
+        shutil.copy2(ROOT / (stem + ".comm"), staging / (stem + ".comm"))
+        res = p["resources"]
+        med_files = "".join(
+            f"F rmed {name} R {80 + i}\n"
+            for i, name in enumerate(config["med_files"])
+        )
+        export = (
+            f"P time_limit {res['time_limit_s']}\n"
+            f"P memory_limit {res['memory_limit_MB']}\n"
+            f"P ncpus {res['ncpus']}\n"
+            f"P mpi_nbcpu {res['mpi_nbcpu']}\n"
+            f"F comm {stem}.comm D 1\n"
+            f"F mess {stem}.mess R 6\n"
+            f"{med_files}"
+        )
+        (staging / (stem + ".export")).write_text(export, encoding="utf-8")
 
-    stem = config["stem"]
-    shutil.copy2(ROOT / (stem + ".comm"), folder / (stem + ".comm"))
-    res = p["resources"]
-    med_files = "".join(
-        f"F rmed {name} R {80 + i}\n"
-        for i, name in enumerate(config["med_files"])
-    )
-    export = (
-        f"P time_limit {res['time_limit_s']}\n"
-        f"P memory_limit {res['memory_limit_MB']}\n"
-        f"P ncpus {res['ncpus']}\n"
-        f"P mpi_nbcpu {res['mpi_nbcpu']}\n"
-        f"F comm {stem}.comm D 1\n"
-        f"F mess {stem}.mess R 6\n"
-        f"{med_files}"
-    )
-    (folder / (stem + ".export")).write_text(export, encoding="utf-8")
+    except Exception:
+        # Missing/stale LBA and other preparation errors leave old results intact.
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    previous = None
+    try:
+        # Backup-and-promote only after every file was prepared successfully.
+        if folder.exists():
+            previous = Path(tempfile.mkdtemp(
+                prefix=f".{folder.name}.previous-", dir=folder.parent))
+            previous.rmdir()
+            folder.rename(previous)
+        staging.rename(folder)
+    except Exception:
+        if previous is not None and previous.exists() and not folder.exists():
+            previous.rename(folder)
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if previous is not None:
+        try:
+            shutil.rmtree(previous)
+        except OSError as exc:
+            print(f"WARNING: old result backup retained at {previous}: {exc}",
+                  flush=True)
     print(
         f"PREPARED: {stage} M{index:02d} | target={size:.6g} m "
         f"| nx={stats['axial_elements']}, "
@@ -441,7 +459,6 @@ def prepare(p: dict, stage: str, index: int) -> Path:
         f"| {stats['num_nodes']} nodes | {folder}", flush=True,
     )
     return folder
-
 
 def execute(folder: Path, stage: str, solver: str) -> None:
     """Run the selected solver script and check its required CSV output."""

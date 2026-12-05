@@ -8,7 +8,7 @@ the dedicated `Column_LA_LBA.comm` file.
 ## Structure and mesh
 
 - Longitudinal axis: X. The YZ plane contains the I-section.
-- Length: `L=2.53244823389878 m`, between end sections A (`x=0`) and
+- Length: `L=2.5 m`, between end sections A (`x=0`) and
   B (`x=L`). No axial extensions are used.
 - Three conforming longitudinal `COQUE_3D / QUAD9` midsurfaces:
   `FLANGE_TOP`, `WEB`, `FLANGE_BOTTOM`.
@@ -99,8 +99,8 @@ $$
 P_{E,i}=\frac{\pi^2EI_{i,s}}{L^2}.
 $$
 
-Their initial values are **6.15918 MN** (weak-axis bending) and
-**17.29717 MN** (strong-axis bending). They are analytical benchmarks,
+At the current `L=2.5 m`, these values are **6.32010 MN** (weak-axis)
+and **17.74909 MN** (strong-axis). They are analytical benchmarks,
 not guaranteed eigenvalues for the deformable end-plated shell model.
 Identify each numerical mode from its eigenvector before comparing it
 with a reference solution.
@@ -138,9 +138,9 @@ length is less than or equal to the requested target size.
 | Model | Target size (m) | $n_x$ | $n_y$ | $n_z$ | Longitudinal QUAD9 | Two end plates | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | M01 | 0.200 | 13 | 2 | 2 | 78 | 8 | 86 |
-| M02 | 0.100 | 26 | 2 | 2 | 156 | 8 | 164 |
-| M03 | 0.050 | 51 | 4 | 4 | 612 | 32 | 644 |
-| M04 | 0.025 | 102 | 8 | 8 | 2448 | 128 | 2576 |
+| M02 | 0.100 | 25 | 2 | 2 | 150 | 8 | 158 |
+| M03 | 0.050 | 50 | 4 | 4 | 600 | 32 | 632 |
+| M04 | 0.025 | 100 | 8 | 8 | 2400 | 128 | 2528 |
 
 The generator records the **target size, actual subdivision counts,
 and actual element dimensions** in the corresponding `mesh.json`.
@@ -148,7 +148,8 @@ These are **new mesh definitions**: the labels M01–M04 should not be
 treated as identical to meshes from earlier revisions.
 
 The number of requested buckling modes is `lba_num_modes=12`.
-The resources are configured with `ncpus=1` and `mpi_nbcpu=4`.
+The current resources are `ncpus=2`, `mpi_nbcpu=8`,
+`memory_limit_MB=4096`, and `time_limit_s=3600`.
 
 ## Commands
 
@@ -176,16 +177,51 @@ python3 run.py --stage lba --mesh-index 3
 python3 run.py --stage lba
 ```
 
-Results are written exclusively to `results/lba/Mxx/`.
-Each execution recreates the selected result directory.
-Close files opened in ParaView before recreating a result directory.
+Results are written under `results/lba/Mxx/`. Input preparation now
+builds a temporary sibling folder before replacing an existing run.
+**An error during preparation preserves the previous result folder.**
+A successful preparation replaces it; a subsequent Code_Aster failure
+is not rolled back. Close files opened in ParaView before replacement.
+
+To regenerate a modal imperfection, a stored LBA eigenvector can be
+reused when the perfect mesh SHA256 matches and the selected positive
+mode is present in `Column_LBA_modes.csv`. Scaling an existing modal
+field does **not** require unchanged `E`, `nu`, elastic reference
+force, current `lba_num_modes`, or derived section properties.
+A changed signed imperfection amplitude therefore does not require
+rerunning LBA. Reusing a modal shape with changed elastic properties
+is a **geometric choice**, not a newly calculated eigenmode.
+
+The use of an **LBA critical load to normalize Riks plots** is
+different: it still requires a physically compatible elastic LBA
+reference. See [RIKS.md](RIKS.md).
+
+## Reported nonlinear comparison: n=1.5 and L=2.5 m
+
+Two Riks trajectory tables for perfect and imperfect geometry have been
+supplied for this study. For the current three-plate section and ideal
+pinned-column theory, the iterated tangent-modulus estimate is
+**P_cr,t = 1.557870 MN**. The perfect Riks trajectory's symmetric
+tangent changes from 12 to 13 negative MUMPS pivots (12 Lagrange DOFs)
+between **P=1.588985 MN and P=1.623086 MN**. The imperfect trajectory
+ends at **P=1.504048 MN**, without a reported peak or physical negative
+inertia in its 15 nonzero recorded increments.
+
+These are distinct observables: an analytical ideal-column estimate,
+a bracket for finite-element tangent-inertia change, and the final
+supplied imperfect equilibrium point. The user-supplied CSV does not
+include the mesh index or imperfect run's signed initial amplitude;
+retrieve those from the corresponding archived `case.json` files.
+See [RIKS.md](RIKS.md) for the mathematical derivation and full
+configuration table.
 
 ## Verification status
 
-The changed end-plate and support model must be executed and verified
-with Code_Aster. Inspect end-plate connectivity, the LA stress
-distribution, possible local end modes, and the first global buckling
-eigenvectors. No Code_Aster result is asserted by this document.
+These reported successful Riks increments do not by themselves
+establish mesh convergence, the exact shell-model bifurcation,
+its eigenmode, or the imperfect column's ultimate load.
+Inspect LA stress distributions and the modal LBA results before
+quantitative stability conclusions.
 
 ## Related nonlinear stage
 
