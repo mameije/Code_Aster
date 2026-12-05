@@ -393,22 +393,22 @@ def prepare(p: dict, stage: str, index: int) -> Path:
         )
 
         stats = generate_mesh(
-            folder / "shell.mail", float(g["length_m"]), g,
+            staging / "shell.mail", float(g["length_m"]), g,
             {"element_size_m": size},
             end_plate_thickness_m=end_plate_thickness,
         )
         case = prepare_case_data(p, stage, stats, end_plate_thickness)
         if stage == "imperfection":
-            select_modal_source(p, case, folder, folder / "shell.mail", index)
+            select_modal_source(p, case, staging, staging / "shell.mail", index)
         elif stage == "riks" and p["imperfection"]["amplitude_over_L"] != 0.:
-            apply_imperfect_mesh(p, case, folder, folder / "shell.mail", index)
-        (folder / "case.json").write_text(
+            apply_imperfect_mesh(p, case, staging, staging / "shell.mail", index)
+        (staging / "case.json").write_text(
             json.dumps(case, indent=2) + "\n", encoding="utf-8")
-        (folder / "mesh.json").write_text(
+        (staging / "mesh.json").write_text(
             json.dumps(stats, indent=2) + "\n", encoding="utf-8")
 
         stem = config["stem"]
-        shutil.copy2(ROOT / (stem + ".comm"), folder / (stem + ".comm"))
+        shutil.copy2(ROOT / (stem + ".comm"), staging / (stem + ".comm"))
         res = p["resources"]
         med_files = "".join(
             f"F rmed {name} R {80 + i}\n"
@@ -423,7 +423,7 @@ def prepare(p: dict, stage: str, index: int) -> Path:
             f"F mess {stem}.mess R 6\n"
             f"{med_files}"
         )
-        (folder / (stem + ".export")).write_text(export, encoding="utf-8")
+        (staging / (stem + ".export")).write_text(export, encoding="utf-8")
 
     except Exception:
         # Missing/stale LBA and other preparation errors leave old results intact.
