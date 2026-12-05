@@ -3,7 +3,7 @@
   "units": "MN-m-s",
   "geometry": {
     "profile": "HEB 200",
-    "length_m": 2.53244823389878,
+    "length_m": 2.5,
     "width_m": 0.2,
     "height_m": 0.2,
     "flange_thickness_m": 0.015,
@@ -21,7 +21,7 @@
       "proof_stress_MN_m2": 250,
       "proof_plastic_strain": 0.002,
       "proportional_limit_MN_m2": 200,
-      "exponent": 2.01
+      "exponent": 1.5
     }
   },
   "mesh": {
@@ -46,11 +46,11 @@
   "riks": {
     "coque_ncou": 1,
     "step_mode": "AUTO",
-    "total_arc_length_m": 0.005,
+    "total_arc_length_m": 0.0025,
     "initial_arc_step_m": 0.0001,
     "fixed_arc_step_m": 0.0001,
-    "min_arc_step_m": 0.00001,
-    "max_arc_step_m": 0.00025,
+    "min_arc_step_m": 0.000001,
+    "max_arc_step_m": 0.0005,
     "max_steps": 100,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
@@ -64,6 +64,6 @@
   },
   "imperfection": {
     "mode_positive": 2,
-    "amplitude_over_L": 0.0000001
+    "amplitude_over_L": 0
   }
 }
