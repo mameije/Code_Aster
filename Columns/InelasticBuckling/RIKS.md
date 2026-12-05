@@ -43,7 +43,7 @@ The `BILINEAR` parameters are separately editable in
 
 ```json
 "bilinear": {
-  "yield_stress_MN_m2": 235,
+  "yield_stress_MN_m2": 250,
   "tangent_modulus_MN_m2": 2000
 }
 ```
@@ -99,8 +99,8 @@ The `VMIS_ISOT_PUIS` integrator regularizes the hardening law extremely
 close to zero accumulated plastic strain (about `p < 1e-10`).
 Consequently, mathematical derivative continuity of the ideal law does
 not imply identical behavior at the numerical regularization threshold.
-No exponent other than the reported `n=2.01` example is claimed to
-have been verified in the actual solver.
+New Riks trajectory tables have been reported for `n=1.5` (see below).
+Every other exponent still requires independent solver validation.
 
 The example uses the following **explicitly illustrative parameters**:
 
@@ -109,7 +109,7 @@ The example uses the following **explicitly illustrative parameters**:
   "proportional_limit_MN_m2": 200,
   "proof_stress_MN_m2": 250,
   "proof_plastic_strain": 0.002,
-  "exponent": 2.01
+  "exponent": 1.5
 }
 ```
 
@@ -125,7 +125,7 @@ $$
 For the currently configured example,
 $E=200000$ MN/m², $\sigma_p=200$ MN/m²,
 $\sigma_{\mathrm{proof}}=250$ MN/m²,
-$\varepsilon_{p,\mathrm{proof}}=0.002$, and $n=2.01$.
+$\varepsilon_{p,\mathrm{proof}}=0.002$, and $n=1.5$ (giving `A_PUIS=16`).
 The driver computes `A_PUIS` automatically for every selected exponent.
 This prevents the calibration point from changing as `n` varies.
 
@@ -189,9 +189,9 @@ the physical end plates, and all three translational components.
 Rotations are not applied directly to the geometric nodal coordinates.
 Changing the sign of $\alpha$ reverses the eigenvector orientation.
 
-For example, with $L=2.53244823389878$ m,
+For example, with $L=2.5$ m,
 `amplitude_over_L=0.001` gives
-$\delta_0=0.002532448234$ m (approximately 2.532 mm).
+$\delta_0=0.0025$ m (2.5 mm).
 
 `Column_Imperfection.comm` records the selected positive-mode index,
 MED order, signed $\alpha$, requested and actual maximum amplitude,
@@ -199,10 +199,28 @@ original modal maximum and signed scale factor in
 `Column_Imperfection.json`. The deformed mesh is also written to
 `Column_Imperfect.mail` and `Column_Imperfect.med`.
 
-Before Riks accepts that mesh, `run.py` checks the exact perfect-mesh
-SHA256, the geometry/material/reference-load inputs, the selected
-positive mode, the signed amplitude and the measured normalized amplitude.
-An incompatible or stale imperfection is rejected.
+When an existing LBA eigenvector is reused as a **geometric**
+imperfection, `run.py --stage imperfection` checks the exact
+original perfect-mesh SHA256 and actual availability of the selected
+positive mode in `Column_LBA_modes.csv`. It no longer compares
+`E`, `nu`, the reference force, `lba_num_modes` or derived section
+constants. Those values are not needed to scale a stored MED
+displacement field. If elastic properties are changed, reuse is a
+deliberate geometric choice, not a fresh LBA eigenmode computation.
+
+Before Riks consumes an existing imperfect mesh, it checks the
+original perfect-mesh fingerprint, mode index, signed amplitude,
+and measured normalized amplitude. Incompatible data are rejected.
+`run.py` now stages new inputs in a temporary sibling directory,
+keeping any earlier result intact **if preparation fails**.
+A successful preparation replaces the previous result; a subsequent
+Code_Aster execution failure is not rolled back.
+
+A **separate physical-reference test** still applies when normalizing
+Riks results with a critical load from LBA: the chosen LBA must match
+the elastic geometry, material and load definition of the Riks
+model. Reusing a modal shape geometrically does not justify
+normalizing by an outdated critical load.
 
 ## Arc-length continuation and Newton inertia
 
@@ -215,9 +233,10 @@ The mesh generator builds the pilot group from the first eight
 connectivity nodes of every element, deduplicates shared nodes, and
 checks that `MID_WEB`, `REF_A` and `REF_B` are physically eligible.
 
-For M03, the mesh has 2687 nodes and 644 QUAD9 elements; the pilotage
-group contains **2043 translational nodes**, while 644 element-center
-nodes are excluded. The counts are written to `mesh.json` as
+With the current `L=2.5 m`, M03 has **632 QUAD9 elements**
+(600 longitudinal and 32 end-plate elements); the formerly documented
+counts were for `L=2.53244823389878 m`. Obtain the current number
+of `PILOT_NODES` and central nodes from the new `mesh.json` as
 `pilot_nodes_with_translations` and
 `quad9_center_only_nodes_excluded`.
 
@@ -488,13 +507,165 @@ all-mesh command skips meshes with no trajectory. Critical-load
 comparisons using Shanley's tangent and reduced moduli remain
 independent calculations and are not hard-coded into the figures.
 
+## Current study: n=1.5, tangent-modulus prediction and Riks pivots
+
+The values below use the two newly supplied Riks trajectory tables and
+the current `parameters.json` pushed on 2026-12-04. No solver
+run was performed for this documentation change. The CSV tables have
+no mesh index or initial imperfection-amplitude field. In particular,
+the present JSON has `imperfection.amplitude_over_L=0` for
+the **perfect** run; the imperfect run necessarily used another setting.
+Its archived `case.json` is needed to establish the exact signed
+amplitude and other run-specific provenance.
+
+### Current configuration snapshot
+
+| Parameter | Current value | Units or comment |
+| --- | ---: | --- |
+| `geometry.length_m` | 2.5 | m |
+| `material.E_MN_m2` | 200000 | MN/m² |
+| `material.nu` | 0.3 | - |
+| `material.smooth.proportional_limit_MN_m2` | 200 | MN/m² |
+| `material.smooth.proof_stress_MN_m2` | 250 | MN/m² |
+| `material.smooth.proof_plastic_strain` | 0.002 | - |
+| `material.smooth.exponent` | 1.5 | - |
+| `material.bilinear.yield_stress_MN_m2` | 250 | MN/m², alternative model |
+| `material.bilinear.tangent_modulus_MN_m2` | 2000 | MN/m², alternative model |
+| `riks.material_model` | SMOOTH | VMIS_ISOT_PUIS |
+| `riks.matrix_symmetry` | SYM | Newton + MUMPS SYMGEN |
+| `riks.coque_ncou` | 1 | one layer, three Simpson points |
+| `riks.step_mode` | AUTO | adaptive increments |
+| `riks.total_arc_length_m` | 2.5e-3 | nominal m |
+| `riks.initial_arc_step_m` | 1e-4 | nominal m |
+| `riks.fixed_arc_step_m` | 1e-4 | for FIXED mode |
+| `riks.min_arc_step_m` | 1e-6 | nominal m |
+| `riks.max_arc_step_m` | 5e-4 | nominal m |
+| `riks.max_steps` | 100 | increments |
+| `riks.arc_scale_factor` | 1 | - |
+| `riks.fast_newton_iterations` | 4 | iterations |
+| `riks.step_increase_percent` | 20 | percent |
+| `riks.max_newton_iterations` | 25 | iterations |
+| `riks.relative_residual_tolerance` | 1e-6 | - |
+| `riks.failure_subdivision_count` | 2 | - |
+| `riks.failure_subdivision_levels` | 5 | - |
+| `resources.ncpus` | 2 | - |
+| `resources.mpi_nbcpu` | 8 | - |
+| `resources.memory_limit_MB` | 4096 | MB |
+| `resources.time_limit_s` | 3600 | s |
+| `imperfection.mode_positive` | 2 | selected LBA mode |
+| `imperfection.amplitude_over_L` | 0 | current perfect run |
+
+The `arc_length_m` output is a continuation parameter, not
+the measured shortening or midspan displacement. The alternative
+`BILINEAR` parameters remain available but are not used by this
+`SMOOTH` run.
+
+### Iterated ideal-column tangent-modulus formula
+
+For the idealized three-plate cross-section (without end-plate
+contributions) and the present `L=2.5 m`:
+
+$
+\begin{array}{rl}
+A&=2bt_f+(h-t_f)t_w=0.007665\ \mathrm{m}^2,\\[6pt]
+I_{\min}&=2.001123875\,10^{-5}\ \mathrm{m}^4,\\[6pt]
+P_E&=\dfrac{\pi^2EI_{\min}}{L^2}=6.320096321\ \mathrm{MN},\\[6pt]
+\sigma_E&=\dfrac{P_E}{A}=824.539637\ \mathrm{MN/m}^2.
+\end{array}
+$
+
+The analytically calibrated `n=1.5` steel law and its
+uniaxial tangent modulus for $\sigma\geq200\ \mathrm{MN/m}^2$ are
+
+$
+\begin{array}{rl}
+\varepsilon(\sigma)&=\dfrac{\sigma}{200000}
++0.002\left(\dfrac{\sigma-200}{50}\right)^{1.5},\\[8pt]
+E_t(\sigma)&=\dfrac{200000}{
+1+12\sqrt{(\sigma-200)/50}}.
+\end{array}
+$
+
+The ideal pinned-column condition is
+
+$
+\begin{array}{rl}
+\sigma&=\dfrac{\pi^2E_t(\sigma)I_{\min}}{AL^2},\\[8pt]
+\sigma\left(1+12\sqrt{\dfrac{\sigma-200}{50}}\right)
+&=824.539637.
+\end{array}
+$
+
+Solve the last scalar equation iteratively for $\sigma>200$
+(e.g. with a bracketed root solver or Newton iteration constrained
+to the plastic branch). The result is
+
+$
+\begin{array}{rl}
+\sigma_{\mathrm{cr},t}&=203.244629\ \mathrm{MN/m}^2,\\[6pt]
+E_t(\sigma_{\mathrm{cr},t})&=49298.935\ \mathrm{MN/m}^2,\\[6pt]
+P_{\mathrm{cr},t}&=A\sigma_{\mathrm{cr},t}
+=\boxed{1.557870\ \mathrm{MN}}.
+\end{array}
+$
+
+This **Engesser tangent-modulus** value is a reference for a
+homogeneous ideal pinned column. It is *not* the numerical LBA load
+or the exact critical load of the shell-with-end-plates model.
+
+### Supplied Riks tables: physical inertia and path endpoints
+
+| Result | P (MN) | Physical negative-inertia count | Interpretation |
+| --- | ---: | ---: | --- |
+| Iterated tangent-modulus theory | **1.557870** | - | Ideal column |
+| Perfect, step 11 | 1.588985 | 0 | 12 MUMPS negative pivots; 12 Lagrange DOFs |
+| Perfect, step 12 | 1.623086 | 1 | 13 MUMPS negative pivots; 12 Lagrange DOFs |
+| Perfect, last step 15 | 1.700040 | 1 | Midpoint $u_y$ remains numerically zero |
+| Imperfect, last step 15 | 1.504048 | 0 | No load peak established |
+
+The perfect model's counted inertia changes by one between two
+**archived converged** states. We can only bracket the numerical
+transition, not assign it to either endpoint:
+
+$
+1.588985<P_{\mathrm{transition}}\leq1.623086\ \mathrm{MN}.
+$
+
+The two endpoints lie approximately **2.00% to 4.19% above** the
+ideal-column prediction. This difference is not a direct numerical
+error measure: the shell model includes end-plate compliance,
+nonuniform material states and degrees of freedom absent from the
+Engesser reference. The pivot count does not identify a buckling
+eigenvector or prove that a bifurcation was resolved.
+
+For the last available imperfect point (step 15):
+
+$
+\begin{array}{rl}
+P&=1.504048\ \mathrm{MN},\\[5pt]
+\delta=-u_x(\mathrm{REF_B})&=0.002599193\ \mathrm{m},\\[5pt]
+u_y(\mathrm{MID\_WEB})&=-0.002283575\ \mathrm{m},\\[5pt]
+n_-^{\mathrm{physical}}&=0.
+\end{array}
+$
+
+Its load still increases along the provided 15 increments.
+No limit point or change of negative inertia is observed in the
+**available** imperfect-path data. The lateral displacement is
+measured with respect to the run's *already imperfect* initial mesh.
+
+Verify the archived run-specific `results/riks/smooth/{perfect,imperfect}/Mxx/case.json`
+before making a strictly controlled matched-case comparison. In
+particular, the imperfect model's amplitude cannot be inferred solely
+from the current perfect-run JSON or the CSV columns.
+
 ## Validation status
 
-The implementation follows the established C03 workflow, but **the
-column's nonlinear analyses and postprocessing require case-by-case
-verification in Code_Aster 18.1.8. A successful calculation at n=2.01
-has been reported; no solver-wide verification of arbitrary exponents
-or every analysis variant is asserted**.
+Converged `n=1.5` Riks data for perfect and imperfect columns have
+been supplied and are discussed above. They were **not rerun** as
+part of this change. A precise shell-model critical eigenmode,
+mesh convergence, an ultimate load for the imperfect path, and
+validation of other material exponents remain open.
 
 Confirm supported behavior-law options, true yielding, correct load
 factor and geometric response, global MUMPS negative counts and
