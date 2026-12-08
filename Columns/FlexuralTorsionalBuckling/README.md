@@ -150,9 +150,15 @@ python3 run.py --stage figures --mesh-index 1
 
 An empty modal list or all zero amplitudes gives the perfect geometry.
 All nonzero coefficients are signed and normalized independently by L.
-Each combination has a separate `imp_<hash>` result folder; the same
-combination and material overwrite their previous run after input
-preparation succeeds. Copy results before changing solver or material
+The explicit `imperfection.id` in the JSON (for example `I01`) and
+the active modal amplitudes define a readable result folder, such as
+`I01_M1_0001` for mode 1 with an amplitude of 0.0001 L.
+Perfect geometry always uses `P00`, irrespective of the configured ID.
+The same named combination and material overwrite their previous run
+after input preparation succeeds. See RIKS.md for naming examples.
+Old `imp_<hash>` and `perfect` folders are left untouched and excluded
+from the new plotting workflow; regenerate the imperfection and Riks
+runs to use the new names. Existing compatible LA/LBA results are reusable. Copy results before changing solver or material
 parameters within the same case. Use `--prepare-only` to inspect
 solver inputs without running Code_Aster.
 

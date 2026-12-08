@@ -157,6 +157,7 @@ multiaxial response.
 
 ```json
 "imperfection": {
+  "id": "I04",
   "modes": [
     {"mode_positive": 1, "amplitude_over_L": 0.0001},
     {"mode_positive": 2, "amplitude_over_L": -0.00005},
@@ -232,16 +233,45 @@ preparation is not rolled back.
 
 ```text
 results/lba/Mxx/
-results/imperfection/imp_<hash>/Mxx/
-results/riks/<material>/perfect/Mxx/
-results/riks/<material>/imp_<hash>/Mxx/
+results/imperfection/I04_M1_0001_M2_-00005/Mxx/
+results/riks/<material>/P00/Mxx/
+results/riks/<material>/I04_M1_0001_M2_-00005/Mxx/
 results/plots/<material>/
 ```
 
-The deterministic hash identifies sorted nonzero (mode, signed amplitude)
-pairs, not every solver input. Rerunning the same combination, material
-and mesh replaces the old run; archive it first if changing other inputs.
-The full combination remains readable in case.json.
+### Result folder names
+
+The naming convention follows the explicit pattern IDs used in the Viento
+project. Set `imperfection.id` to an identifier such as `I01` (I followed
+by at least two digits). The suffix lists the nonzero modal contributions
+in ascending positive-mode order. For relative amplitudes with magnitude
+below one, remove the leading decimal point and zero, retaining all
+fractional digits (0.0001 becomes 0001). Keep the negative sign, if any.
+For magnitudes of one or more, use p as the decimal separator, including
+p0 for integers; thus 1.0 becomes 1p0 and 1.25 becomes 1p25.
+The name does not round or alter the physical amplitudes.
+
+| ID | Active modal amplitudes | Folder |
+| --- | --- | --- |
+| Any | None | `P00` |
+| I01 | Mode 1: 0.0001 | `I01_M1_0001` |
+| I02 | Mode 2: 0.0001 | `I02_M2_0001` |
+| I03 | Mode 1: 0.0001; mode 2: 0.00005 | `I03_M1_0001_M2_00005` |
+| I04 | Mode 1: 0.0001; mode 2: -0.00005 | `I04_M1_0001_M2_-00005` |
+
+Zero-amplitude modes are omitted from the folder name. Assign different
+IDs to different patterns for clear plot legends; even if the same ID is
+reused, different modal suffixes identify different folders. The complete
+name and ID are stored in case.json, along with the modal composition.
+SHA256 is retained only for source and mesh integrity checks.
+Folder names exceeding 240 characters are rejected rather than truncated.
+
+Rerunning the same named combination, material and mesh replaces the old
+run; archive it first if changing other inputs. Previous hash-based
+`imp_<hash>` and `perfect` directories are not renamed or deleted and
+are skipped by the new plotter. Regenerate the imperfection and Riks
+stages under the new naming convention if needed; no new LA/LBA run is
+required solely because of this naming change.
 
 ## Native arc-length continuation
 
