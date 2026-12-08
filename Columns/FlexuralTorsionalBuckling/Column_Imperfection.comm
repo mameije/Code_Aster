@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""Superpose independently normalized LBA translational modes.
+
+Each signed amplitude is specified relative to L. The final sum is
+not normalized again. Signs refer to the stored MED eigenvectors.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+from mpi4py import MPI
+import json
+import math
+import numpy as np
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+length = float(p["length_m"])
+sources = p["modal_sources"]
+if not sources or not math.isfinite(length) or length <= 0.:
+    raise ValueError("A nonempty modal combination and positive L are required")
+lba_med = (root / p["lba_med"]).resolve()
+if not lba_med.is_file():
+    raise FileNotFoundError(str(lba_med))
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+    FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=81,
+    FICHIER=str(lba_med), TYPE="BINARY", ACCES="OLD")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=82,
+    FICHIER=str(root / "Column_Imperfect.med"), TYPE="BINARY", ACCES="NEW")
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=83,
+    FICHIER=str(root / "Column_Imperfect.mail"), TYPE="ASCII", ACCES="NEW")
+
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+# The LBA result concept is named "modes" in Column_LA_LBA.comm.
+modal = LIRE_RESU(TYPE_RESU="EVOL_ELAS", FORMAT="MED", UNITE=81,
+    MAILLAGE=mesh, TOUT_ORDRE="OUI",
+    FORMAT_MED=_F(NOM_CHAM="DEPL", NOM_CHAM_MED="modes___DEPL"))
+available = set(
+    int(n) for n in modal.getAccessParameters(False)["NUME_ORDRE"])
+terms, records = [], []
+combined = None
+for source in sources:
+    order = int(source["lba_order"])
+    alpha = float(source["amplitude_over_L"])
+    if order not in available or not math.isfinite(alpha) or alpha == 0.:
+        raise ValueError("Invalid modal source")
+    field = CREA_CHAMP(OPERATION="EXTR", TYPE_CHAM="NOEU_DEPL_R",
+        RESULTAT=modal, NOM_CHAM="DEPL", NUME_ORDRE=order)
+    dx, _ = field.getValuesWithDescription(["DX"], [])
+    dy, _ = field.getValuesWithDescription(["DY"], [])
+    dz, _ = field.getValuesWithDescription(["DZ"], [])
+    if len(dx) == 0 or len(dx) != len(dy) or len(dx) != len(dz):
+        raise RuntimeError("Incomplete modal nodal displacement components")
+    vectors = np.column_stack((dx, dy, dz)).astype(float)
+    if not np.isfinite(vectors).all():
+        raise RuntimeError("Nonfinite modal displacement")
+    modal_max = float(np.linalg.norm(vectors, axis=1).max())
+    if modal_max <= 0.:
+        raise RuntimeError("Zero translational modal norm")
+    factor = alpha * length / modal_max
+    # Preserve the stored MED orientation, just as in InelasticBuckling.
+    terms.append(_F(CHAM_GD=field, COEF_R=factor))
+    contribution = factor * vectors
+    combined = contribution.copy() if combined is None else combined + contribution
+    records.append(dict(source, modal_vector_max=modal_max,
+        mode_scale_factor=factor, requested_max_m=abs(alpha)*length,
+        actual_individual_max_m=float(np.linalg.norm(contribution, axis=1).max()),
+        individual_transverse_max_m=float(np.linalg.norm(contribution[:, 1:], axis=1).max())))
+scaled = CREA_CHAMP(OPERATION="COMB", TYPE_CHAM="NOEU_DEPL_R",
+    COMB=tuple(terms))
+expected_max = float(np.linalg.norm(combined, axis=1).max())
+if not math.isfinite(expected_max) or expected_max <= 0.:
+    raise RuntimeError("The combined imperfection is zero or nonfinite")
+
+original = mesh.getCoordinates().toNumpy().copy()
+deformed = COPIER(CONCEPT=mesh)
+projected = PROJ_CHAMP(METHODE="COLLOCATION", CHAM_GD=scaled,
+    MAILLAGE_1=mesh, MAILLAGE_2=deformed)
+deformed = MODI_MAILLAGE(reuse=deformed, MAILLAGE=deformed,
+    DEFORME=_F(OPTION="TRAN", DEPL=projected))
+shift = deformed.getCoordinates().toNumpy() - original
+actual_max = float(np.linalg.norm(shift, axis=1).max())
+if not math.isclose(actual_max, expected_max,
+                    rel_tol=1.e-6, abs_tol=1.e-8):
+    raise RuntimeError("Combined nodal amplitude differs from modal sum")
+
+IMPR_RESU(FORMAT="ASTER", UNITE=83, RESU=_F(MAILLAGE=deformed))
+IMPR_RESU(FORMAT="MED", UNITE=82, RESU=_F(MAILLAGE=deformed))
+if MPI.COMM_WORLD.Get_rank() == 0:
+    with (root / "Column_Imperfection.json").open(
+        "w", encoding="utf-8") as stream:
+        json.dump({
+            "modal_sources": sources,
+            "modes": records,
+            "lba_med_sha256": p["lba_med_sha256"],
+            "perfect_mesh_sha256": p["perfect_mesh_sha256"],
+            "expected_max_m": expected_max,
+            "actual_max_m": actual_max,
+            "actual_max_over_L": actual_max / length,
+            "actual_transverse_max_m": float(np.linalg.norm(shift[:, 1:], axis=1).max()),
+        }, stream, indent=2)
+        stream.write("\n")
+FIN()
