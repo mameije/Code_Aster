@@ -12,6 +12,8 @@ import hashlib
 import json
 import math
 import os
+import re
+from decimal import Decimal
 from pathlib import Path
 import shutil
 import subprocess
@@ -105,6 +107,8 @@ def check_imperfection_parameters(p: dict) -> None:
         if type(alpha) not in (float, int) or not math.isfinite(alpha):
             raise ValueError("Each amplitude_over_L must be finite")
         seen.add(mode)
+    # Validate the readable folder name before preparing any files.
+    shape_id(active_modes(p), p["imperfection"].get("id"))
 
 
 def active_modes(p: dict) -> list[dict]:
@@ -116,12 +120,41 @@ def active_modes(p: dict) -> list[dict]:
         key=lambda m: m["mode_positive"])
 
 
-def shape_id(modes: list[dict]) -> str:
-    """Use a compact deterministic folder name for each distinct combination."""
+def amplitude_code(alpha: float) -> str:
+    """Encode a signed relative amplitude without rounding the stored value.
+
+    0.0001 -> 0001; -0.00005 -> -00005; 1.25 -> 1p25.
+    Values >= 1 retain a 'p' separator, even for integers (1 -> 1p0).
+    """
+    value = Decimal(str(alpha))
+    if not value.is_finite() or value == 0:
+        raise ValueError("A folder amplitude must be finite and nonzero")
+    magnitude = abs(value)
+    text = format(magnitude, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if magnitude < 1:
+        code = text[2:]
+    else:
+        code = text.replace(".", "p") if "." in text else text + "p0"
+    return ("-" if value < 0 else "") + code
+
+
+def shape_id(modes: list[dict], identifier: str | None) -> str:
+    """Use the explicit pattern ID and sorted active modal amplitudes."""
     if not modes:
-        return "perfect"
-    payload = json.dumps(modes, sort_keys=True, separators=(",", ":"))
-    return "imp_" + hashlib.sha256(payload.encode()).hexdigest()[:16]
+        return "P00"
+    if not isinstance(identifier, str) or re.fullmatch(r"I[0-9]{2,}", identifier) is None:
+        raise ValueError("imperfection.id must be I followed by at least two digits")
+    parts = [identifier]
+    for entry in sorted(modes, key=lambda m: m["mode_positive"]):
+        parts.extend((f"M{entry['mode_positive']}",
+                      amplitude_code(entry["amplitude_over_L"])))
+    name = "_".join(parts)
+    # Reject excessive names rather than silently truncate or hash them.
+    if len(name) > 240:
+        raise ValueError("Imperfection folder name is too long")
+    return name
 
 
 def check_material_parameters(r: dict, material: dict) -> None:
@@ -244,7 +277,8 @@ def prepare_case_data(p: dict, stage: str, mesh_stats: dict,
                 riks=p["riks"],
                 material_model=p["riks"]["material_model"],
                 imperfection_modes=active_modes(p),
-                shape_id=shape_id(active_modes(p)),
+                imperfection_id=p["imperfection"]["id"] if active_modes(p) else "P00",
+                shape_id=shape_id(active_modes(p), p["imperfection"].get("id")),
             )
             if p["riks"]["material_model"] == "BILINEAR":
                 b = material["bilinear"]
@@ -289,7 +323,9 @@ def select_modal_source(p: dict, case: dict, folder: Path,
     if any(m["mode_positive"] not in available for m in modes):
         raise ValueError("A selected positive mode is absent from the LBA CSV")
     case.update(
-        imperfection_modes=modes, shape_id=shape_id(modes),
+        imperfection_modes=modes,
+        imperfection_id=p["imperfection"]["id"],
+        shape_id=shape_id(modes, p["imperfection"]["id"]),
         modal_sources=[dict(m, lba_order=int(
             available[m["mode_positive"]]["NUME_ORDRE"])) for m in modes],
         lba_med=os.path.relpath(med, folder).replace("\\", "/"),
@@ -301,7 +337,7 @@ def select_modal_source(p: dict, case: dict, folder: Path,
 def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
                         perfect_mesh: Path, index: int) -> None:
     """Reuse the verified geometry, independently of the material law."""
-    source = ROOT / "results" / "imperfection" / shape_id(active_modes(p)) / f"M{index:02d}"
+    source = ROOT / "results" / "imperfection" / shape_id(active_modes(p), p["imperfection"].get("id")) / f"M{index:02d}"
     imperfect = source / "Column_Imperfect.mail"
     metadata_path, case_path = source / "Column_Imperfection.json", source / "case.json"
     if not all(x.is_file() for x in (imperfect, metadata_path, case_path)):
@@ -310,6 +346,9 @@ def apply_imperfect_mesh(p: dict, case: dict, folder: Path,
     src_case = json.loads(case_path.read_text(encoding="utf-8"))
     if src_case["imperfection_modes"] != active_modes(p):
         raise ValueError("Stored imperfection uses a different modal combination")
+    if (src_case["imperfection_id"] != p["imperfection"]["id"] or
+            src_case["shape_id"] != case["shape_id"]):
+        raise ValueError("Stored imperfection uses a different identifier")
     if checksum(perfect_mesh) != src_case["perfect_mesh_sha256"]:
         raise ValueError("Stored imperfection belongs to another perfect mesh")
     if metadata["modal_sources"] != src_case["modal_sources"]:
@@ -339,10 +378,10 @@ def prepare(p: dict, stage: str, index: int) -> Path:
     """
     if stage == "riks":
         material = p["riks"]["material_model"].lower()
-        shape = shape_id(active_modes(p))
+        shape = shape_id(active_modes(p), p["imperfection"].get("id"))
         folder = ROOT / "results" / "riks" / material / shape / f"M{index:02d}"
     elif stage == "imperfection":
-        folder = ROOT / "results" / stage / shape_id(active_modes(p)) / f"M{index:02d}"
+        folder = ROOT / "results" / stage / shape_id(active_modes(p), p["imperfection"].get("id")) / f"M{index:02d}"
     else:
         folder = ROOT / "results" / stage / f"M{index:02d}"
     if folder.is_symlink():

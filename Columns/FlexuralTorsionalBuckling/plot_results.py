@@ -12,6 +12,8 @@ import json
 import math
 from pathlib import Path
 
+from run import shape_id
+
 ROOT = Path(__file__).resolve().parent
 
 # ---------------------------------------------------------------------
@@ -150,11 +152,14 @@ def load_curve(index: int, model: str, shape: str, label: str,
     if case["material_model"].lower() != model:
         raise ValueError(f"Incompatible material model: {path}")
     modes = case["imperfection_modes"]
-    if case["shape_id"] != shape or (shape == "perfect") != (not modes):
+    if (case["shape_id"] != shape or
+            shape_id(modes, case["imperfection_id"]) != shape):
         raise ValueError(f"Inconsistent geometry identifier: {path}")
     if modes:
-        label = "Modes: " + ", ".join(
-            f"{m['mode_positive']} ({m['amplitude_over_L']:+.3g})" for m in modes)
+        label = case["imperfection_id"] + " — " + ", ".join(
+            f"M{m['mode_positive']} ({m['amplitude_over_L']:+.12g})" for m in modes)
+    else:
+        label = "P00 — Perfect"
 
     orders = [int(row["step_order"]) for row in data]
     if any(b <= a for a, b in zip(orders, orders[1:])):
@@ -234,9 +239,13 @@ def read_curves(index: int, model: str) -> tuple[list[dict], float]:
     curves = []
     root = ROOT / "results" / "riks" / model
     folders = sorted(root.glob("*/M%02d/Column_Riks_trajectory.csv" % index))
-    folders.sort(key=lambda path: path.parent.parent.name != "perfect")
+    folders.sort(key=lambda path: path.parent.parent.name != "P00")
     for i, path in enumerate(folders):
         shape = path.parent.parent.name
+        # Do not mix legacy hash-based runs with the new named cases.
+        if shape == "perfect" or shape.startswith("imp_"):
+            print(f"SKIPPED LEGACY CASE: {path.parent}", flush=True)
+            continue
         curve = load_curve(index, model, shape, "Perfect",
             CURVE_COLORS[i % len(CURVE_COLORS)], CURVE_STYLES[i % len(CURVE_STYLES)])
         if curve is not None:

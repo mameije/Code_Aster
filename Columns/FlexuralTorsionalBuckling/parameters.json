@@ -57,6 +57,7 @@
     "material_model": "ELASTIC"
   },
   "imperfection": {
+    "id": "I01",
     "modes": [
       {
         "mode_positive": 1,
