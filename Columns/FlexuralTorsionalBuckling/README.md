@@ -53,10 +53,19 @@ or thickness overlap corrections are modeled.
 
 ## Supports and axial loading
 
-| Node group | Prescribed degrees of freedom |
-| --- | --- |
-| `REF_A` | `DX=DY=DZ=DRX=0` |
-| `REF_B` | `DY=DZ=DRX=0` |
+| Node group | Location | Prescribed degrees of freedom |
+| --- | --- | --- |
+| `REF_A` | Centroid at `X=0` | `DX=DY=DZ=0` |
+| `REF_B` | Centroid at `X=L` | `DY=DZ=0` |
+| `TWIST_A` | Web midsurface at `X=0`, `Y=Z=0` | `DRX=0` |
+| `TWIST_B` | Web midsurface at `X=L`, `Y=Z=0` | `DRX=0` |
+
+**Why are the torsional constraints applied on the web?** The centroid nodes
+belong only to the transverse end plates (normal to the X axis). At those
+nodes `DRX` is a drilling rotation, whose stiffness is numerically stabilized
+in `COQUE_3D`. The web nodes provide a physical in-plane rotation about X.
+This preserves the intended pinned torsional conditions without tying axial
+warping displacements or modifying the end-plate thickness.
 
 All other degrees of freedom remain free. No rigid kinematic ties are
 introduced along the cross sections.

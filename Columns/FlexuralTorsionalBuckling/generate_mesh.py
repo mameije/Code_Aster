@@ -105,6 +105,12 @@ def generate_mesh(path: Path, geometry: dict, target: float) -> dict:
     # The centroid is a QUAD9 *corner* of both transverse end plates.
     ref_a = node(0., yc, 0.)
     ref_b = node(L, yc, 0.)
+    # The centroid belongs only to the transverse end plate. Its DRX is
+    # the weakly stabilized drilling rotation (normal to the end plate).
+    # Use the web/end-plate intersection for the physical torsional restraint:
+    # DRX is in the longitudinal web midsurface, rather than normal to it.
+    twist_a = node(0., 0., 0.)
+    twist_b = node(L, 0., 0.)
     xmid = L / 2
     probe_top = node(xmid, b, a)
     probe_web = node(xmid, 0., 0.)
@@ -112,11 +118,13 @@ def generate_mesh(path: Path, geometry: dict, target: float) -> dict:
 
     # QUAD9 central interpolation nodes do not carry translations in COQUE_3D.
     translations = {n for _, _, conn in elements for n in conn[:8]}
-    for name in (ref_a, ref_b, probe_top, probe_web, probe_bottom):
+    for name in (ref_a, ref_b, twist_a, twist_b,
+                 probe_top, probe_web, probe_bottom):
         if name not in translations:
             raise RuntimeError("A support or stress probe is a center-only QUAD9 node")
     groups_no = {
         "REF_A": [ref_a], "REF_B": [ref_b],
+        "TWIST_A": [twist_a], "TWIST_B": [twist_b],
         "MID_TOP": [probe_top], "MID_WEB": [probe_web],
         "MID_BOTTOM": [probe_bottom],
     }
@@ -159,5 +167,6 @@ def generate_mesh(path: Path, geometry: dict, target: float) -> dict:
         "centroid_y_m": yc, "centroid_z_m": 0.,
         "end_plate_thickness_m": ratio*tw,
         "ref_a": ref_a, "ref_b": ref_b,
+        "twist_a": twist_a, "twist_b": twist_b,
         "stress_probe_nodes": {"top": probe_top, "web": probe_web, "bottom": probe_bottom},
     }
