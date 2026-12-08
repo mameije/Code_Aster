@@ -1,0 +1,299 @@
+# -*- coding: utf-8 -*-
+"""Geometrically nonlinear axial compression: elastic or elastoplastic Riks.
+
+This analysis follows the perfect or geometrically imperfect column
+with LONG_ARC. The input mesh is perfect or contains a prescribed
+combination of independently normalized LBA modes.
+Constitutive model options:
+  ELASTIC: ELAS.
+  BILINEAR: VMIS_ISOT_LINE, bilinear isotropic hardening.
+  SMOOTH: VMIS_ISOT_PUIS, power-law isotropic hardening for n > 0.
+          For n=1 the uniaxial response is bilinear; for n>1 the
+          uniaxial tangent is continuous at first yield.
+When enabled, Newton/MUMPS factorizations provide inertia diagnostics.
+There is no automatic switching to a secondary equilibrium branch.
+Units: MN-m-s.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+from mpi4py import MPI
+import csv
+import json
+import math
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+r = p["riks"]
+E, nu = float(p["E_MN_m2"]), float(p["nu"])
+material_model = str(p["material_model"])
+if material_model not in ("ELASTIC", "BILINEAR", "SMOOTH"):
+    raise ValueError("Unknown material_model")
+tf, tw = float(p["flange_thickness_m"]), float(p["web_thickness_m"])
+t_end = float(p["end_plate_thickness_m"])
+P_ref = float(p["reference_force_MN"])
+area = float(p["section_area_m2"])
+scale = float(r["arc_scale_factor"])
+total = float(r["total_arc_length_m"])
+max_steps = int(r["max_steps"])
+# One layer (3 Simpson points) preserves the previous integration setting.
+ncou = int(r.get("coque_ncou", 1))
+if not all(v > 0. for v in (E, tf, tw, t_end, P_ref, area, scale, total)):
+    raise ValueError("Invalid Riks geometry, material, or continuation inputs")
+if max_steps < 1:
+    raise ValueError("max_steps must be positive")
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+             FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+model = AFFE_MODELE(MAILLAGE=mesh,
+    AFFE=_F(TOUT="OUI", PHENOMENE="MECANIQUE", MODELISATION="COQUE_3D"))
+section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
+    _F(GROUP_MA=("FLANGE_TOP", "FLANGE_BOTTOM"),
+       EPAIS=tf, COQUE_NCOU=ncou, VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA="WEB", EPAIS=tw, COQUE_NCOU=ncou,
+       VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA=("END_PLATE_A", "END_PLATE_B"),
+       EPAIS=t_end, COQUE_NCOU=ncou, VECTEUR=(0., 1., 0.)),
+))
+# All three material options use identical shell geometry, loads and supports.
+# Only the constitutive relation and its material parameters change.
+if material_model == "BILINEAR":
+    sigma_y = float(p["yield_stress_MN_m2"])
+    tangent = float(p["tangent_modulus_MN_m2"])
+    if not (sigma_y > 0. and 0. <= tangent < E):
+        raise ValueError("Invalid BILINEAR steel parameters")
+    steel = DEFI_MATERIAU(
+        ELAS=_F(E=E, NU=nu),
+        ECRO_LINE=_F(SY=sigma_y, D_SIGM_EPSI=tangent))
+    relation = "VMIS_ISOT_LINE"
+elif material_model == "SMOOTH":
+    sigma_p = float(p["smooth_proportional_limit_MN_m2"])
+    coeff = float(p["smooth_power_coefficient"])
+    exponent = float(p["smooth_power_exponent"])
+    if not (sigma_p > 0. and math.isfinite(coeff) and coeff > 0.
+            and math.isfinite(exponent) and exponent > 0.):
+        raise ValueError("Invalid SMOOTH steel power-law parameters")
+    # Native von Mises plasticity with a calibrated power-law hardening.
+    # n=1: bilinear uniaxial response; n>1: continuous tangent at onset.
+    # n>2: continuity also holds for the second derivative.
+    # SY is the proportional limit; within this elastoplastic law it
+    # also marks the first onset of plastic deformation.
+    # Code_Aster regularizes the power-law hardening very near p=0.
+    steel = DEFI_MATERIAU(
+        ELAS=_F(E=E, NU=nu),
+        ECRO_PUIS=_F(SY=sigma_p, A_PUIS=coeff, N_PUIS=exponent))
+    relation = "VMIS_ISOT_PUIS"
+else:
+    steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
+    relation = "ELAS"
+material = AFFE_MATERIAU(MAILLAGE=mesh,
+    AFFE=_F(TOUT="OUI", MATER=steel))
+
+# Same supports as channel LA/LBA: centroid translations and
+# longitudinal-web twist, not the end-plate drilling rotation.
+supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=(
+    _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0.),
+    _F(GROUP_NO="REF_B", DY=0., DZ=0.),
+    _F(GROUP_NO="TWIST_A", DRX=0.),
+    _F(GROUP_NO="TWIST_B", DRX=0.),
+))
+
+# Balanced axial line forces on the original longitudinal-plate edges.
+# The end plates carry no directly applied line loads.
+q_flange = P_ref * tf / area
+q_web = P_ref * tw / area
+compression = AFFE_CHAR_MECA(MODELE=model, FORCE_ARETE=(
+    _F(GROUP_MA=("TOP_FLANGE_A", "BOTTOM_FLANGE_A"), FX=+q_flange),
+    _F(GROUP_MA="WEB_EDGE_A", FX=+q_web),
+    _F(GROUP_MA=("TOP_FLANGE_B", "BOTTOM_FLANGE_B"), FX=-q_flange),
+    _F(GROUP_MA="WEB_EDGE_B", FX=-q_web),
+))
+excitation = (
+    _F(CHARGE=supports, TYPE_CHARGE="FIXE_CSTE"),
+    _F(CHARGE=compression, TYPE_CHARGE="FIXE_PILO"),
+)
+
+# Arc-length control: the native pseudo-time is scale * arc_length_m.
+# The all-nodes displacement metric is mesh dependent; the requested
+# arc length is a continuation parameter, not a point displacement.
+failure = _F(EVENEMENT="ERREUR", ACTION="DECOUPE",
+    SUBD_METHODE="MANUEL",
+    SUBD_PAS=int(r["failure_subdivision_count"]),
+    SUBD_NIVEAU=int(r["failure_subdivision_levels"]))
+if r["step_mode"] == "AUTO":
+    initial = float(r["initial_arc_step_m"])
+    base = DEFI_LIST_REEL(DEBUT=0., INTERVALLE=(
+        _F(JUSQU_A=initial*scale, NOMBRE=1),
+        _F(JUSQU_A=total*scale, NOMBRE=1),
+    ))
+    instants = DEFI_LIST_INST(METHODE="AUTO",
+        DEFI_LIST=_F(LIST_INST=base,
+            PAS_MINI=float(r["min_arc_step_m"])*scale,
+            PAS_MAXI=float(r["max_arc_step_m"])*scale,
+            NB_PAS_MAXI=max_steps),
+        ADAPTATION=_F(EVENEMENT="SEUIL", NOM_PARA="NB_ITER_NEWTON",
+            CRIT_COMP="LE", VALE_I=int(r["fast_newton_iterations"]),
+            NB_INCR_SEUIL=2, MODE_CALCUL_TPLUS="FIXE",
+            PCENT_AUGM=float(r["step_increase_percent"])),
+        ECHEC=failure)
+elif r["step_mode"] == "FIXED":
+    nsteps = math.ceil(total / float(r["fixed_arc_step_m"]))
+    if nsteps > max_steps:
+        raise ValueError("FIXED nominal step count exceeds max_steps")
+    base = DEFI_LIST_REEL(DEBUT=0.,
+        INTERVALLE=_F(JUSQU_A=total*scale, NOMBRE=nsteps))
+    instants = DEFI_LIST_INST(METHODE="MANUEL",
+        DEFI_LIST=_F(LIST_INST=base), ECHEC=failure)
+else:
+    raise ValueError("step_mode must be AUTO or FIXED")
+
+# One JSON selector sets both algorithms; mixed configurations are not allowed.
+# SYM: symmetric Newton tangent + MUMPS SYMGEN; enables negative-pivot counting.
+# NONSYM: unsymmetric Newton tangent + MUMPS NONSYM; no inertia diagnostics.
+symmetry = r["matrix_symmetry"]
+if symmetry not in ("SYM", "NONSYM"):
+    raise ValueError("matrix_symmetry must be SYM or NONSYM")
+symmetric = symmetry == "SYM"
+newton = _F(MATRICE="TANGENTE", REAC_ITER=1,
+    MATR_RIGI_SYME="OUI" if symmetric else "NON")
+if symmetric:
+    # Keep Lagrange multiplier DOFs to subtract their contribution to inertia.
+    solver = _F(METHODE="MUMPS", TYPE_RESOL="SYMGEN",
+        ELIM_LAGR="NON", NPREC=8)
+    extra = dict(INFO=2, INFO_DBG="FACTOR")
+else:
+    solver = _F(METHODE="MUMPS", TYPE_RESOL="NONSYM")
+    extra = {}
+
+result = STAT_NON_LINE(
+    MODELE=model, CHAM_MATER=material, CARA_ELEM=section,
+    EXCIT=excitation,
+    COMPORTEMENT=_F(GROUP_MA="SHELL", RELATION=relation,
+        DEFORMATION="GROT_GDEP"),
+    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="PILOT_NODES",
+        NOM_CMP=("DX", "DY", "DZ"), COEF_MULT=scale,
+        EVOL_PARA="SANS", SELECTION="ANGL_INCR_DEPL"),
+    INCREMENT=_F(LIST_INST=instants),
+    ARCHIVAGE=_F(PAS_ARCH=1),
+    NEWTON=newton, SOLVEUR=solver,
+    CONVERGENCE=_F(
+        RESI_GLOB_RELA=float(r["relative_residual_tolerance"]),
+        ITER_GLOB_MAXI=int(r["max_newton_iterations"])),
+    **extra,
+)
+
+# Track the entire converged Riks path:
+#  - longitudinal shortening from REF_B displacement UX,
+#  - both lateral displacements and local web rotation DRX at midspan,
+#  - nominal arc continuation parameter and the load multiplier.
+# All MPI ranks participate in Aster; only rank zero writes the CSV.
+access = result.getAccessParameters(False)
+eta_function = RECU_FONCTION(RESULTAT=result,
+    NOM_PARA_RESU="ETA_PILOTAGE", TOUT_ORDRE="OUI")
+instants_eta, eta_values = eta_function.Valeurs()
+eta_by_inst = {
+    round(float(t), 12): float(eta)
+    for t, eta in zip(instants_eta, eta_values)
+}
+table_b = POST_RELEVE_T(ACTION=_F(
+    INTITULE="REF_B_AXIAL", OPERATION="EXTRACTION", RESULTAT=result,
+    NOM_CHAM="DEPL", NOM_CMP=("DX",),
+    GROUP_NO="REF_B", TOUT_ORDRE="OUI"))
+ux_by_inst = {
+    round(float(row["INST"]), 12): float(row["DX"])
+    for row in table_b.EXTR_TABLE() if row.get("INST") is not None
+}
+table_mid = POST_RELEVE_T(ACTION=_F(
+    INTITULE="MID_WEB_KINEMATICS", OPERATION="EXTRACTION", RESULTAT=result,
+    NOM_CHAM="DEPL", NOM_CMP=("DY", "DZ", "DRX"),
+    GROUP_NO="MID_WEB", TOUT_ORDRE="OUI"))
+mid_by_inst = {
+    round(float(row["INST"]), 12): tuple(float(row[c]) for c in ("DY", "DZ", "DRX"))
+    for row in table_mid.EXTR_TABLE() if row.get("INST") is not None
+}
+if MPI.COMM_WORLD.Get_rank() == 0:
+    rows = []
+    previous_arc = 0.
+    for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
+        instant = float(instant)
+        key = round(instant, 12)
+        eta = eta_by_inst.get(key, 0. if abs(instant) < 1.e-12 else None)
+        if eta is None or key not in ux_by_inst or key not in mid_by_inst:
+            raise RuntimeError("Missing load factor or monitored nodal displacement")
+        arc = instant / scale
+        ux = ux_by_inst[key]
+        uy_mid, uz_mid, drx_mid = mid_by_inst[key]
+        length = float(p["length_m"])
+        shortening = -ux
+        rows.append((
+            int(order), instant, arc-previous_arc, arc, eta, eta*P_ref,
+            ux, shortening, shortening/length,
+            uy_mid, uy_mid/length, uz_mid, uz_mid/length, drx_mid,
+        ))
+        previous_arc = arc
+    with (root / "Column_Riks_trajectory.csv").open(
+            "w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow((
+            "step_order", "pseudo_time", "arc_increment_m",
+            "arc_length_m", "LPF", "P_MN", "ux_ref_b_m",
+            "shortening_m", "shortening_over_L",
+            "uy_mid_m", "uy_mid_over_L", "uz_mid_m", "uz_mid_over_L", "drx_mid_rad",
+        ))
+        writer.writerows(rows)
+# ----------------------------------------------------------------------
+# PARAVIEW OUTPUT: three positions through the full shell thickness.
+# Stress and internal variables are extrapolated to ELNO for visualization.
+# Original ELGA integration-point fields remain available to the FE solver.
+# Gauss-point maxima are neither computed nor exported.
+# ----------------------------------------------------------------------
+if material_model == "ELASTIC":
+    result = CALC_CHAMP(reuse=result, RESULTAT=result,
+        CONTRAINTE=("SIGM_ELNO",))
+else:
+    result = CALC_CHAMP(reuse=result, RESULTAT=result,
+        CONTRAINTE=("SIGM_ELGA", "SIGM_ELNO"),
+        VARI_INTERNE=("VARI_ELNO",))
+
+# Preserve the original displacement output.
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+    RESU=_F(RESULTAT=result, NOM_CHAM="DEPL"))
+
+# Layer 1 is the bottom layer; layer ncou is the top layer (local normal).
+# With even ncou, the mid-surface coincides with a layer interface:
+# use SUP of the lower layer without averaging both sides.
+middle_layer = (ncou + 1) // 2
+middle_level = "MOY" if ncou % 2 else "SUP"
+levels = (
+    ("INF", 1, "INF"),
+    ("MOY", middle_layer, middle_level),
+    ("SUP", ncou, "SUP"),
+)
+for name, layer, level in levels:
+    # Extract SIGM_ELNO at one through-thickness position.
+    stress_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
+        NOM_CHAM="SIGM_ELNO", NUME_COUCHE=layer, NIVE_COUCHE=level))
+    stress_level = CALC_CHAMP(reuse=stress_level, RESULTAT=stress_level,
+        CRITERES=("SIEQ_ELNO",))
+    fields = [
+        _F(RESULTAT=stress_level, NOM_CHAM="SIGM_ELNO",
+           NOM_CHAM_MED="RIKS_" + name + "_SIGM"),
+        _F(RESULTAT=stress_level, NOM_CHAM="SIEQ_ELNO",
+           NOM_CMP=("VMIS",), NOM_CHAM_MED="RIKS_" + name + "_SIEQ"),
+    ]
+    # V1 = accumulated equivalent plastic strain (VMIS_ISOT_*).
+    plastic_level = None
+    if material_model != "ELASTIC":
+        plastic_level = POST_CHAMP(RESULTAT=result, EXTR_COQUE=_F(
+            NOM_CHAM="VARI_ELNO", NUME_COUCHE=layer, NIVE_COUCHE=level))
+        fields.append(_F(
+            RESULTAT=plastic_level, NOM_CHAM="VARI_ELNO",
+            NOM_CMP=("V1",), NOM_CHAM_MED="RIKS_" + name + "_PEEQ"))
+
+    IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80, RESU=tuple(fields))
+    if plastic_level is not None:
+        DETRUIRE(NOM=(stress_level, plastic_level))
+    else:
+        DETRUIRE(NOM=stress_level)
+FIN()

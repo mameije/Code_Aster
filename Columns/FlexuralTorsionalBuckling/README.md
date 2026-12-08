@@ -1,6 +1,6 @@
 # Flexural-torsional buckling of a channel column (Brush)
 
-A small elastic **LA/LBA** teaching example for Code_Aster. The geometry and
+A teaching example for **LA/LBA and geometrically nonlinear elastic or elastoplastic analysis** in Code_Aster. The geometry and
 loading follow the channel column example in Brush and Almroth, *Buckling of
 Bars, Plates, and Shells*, Section 2.3, pp. 49-51, Fig. 2.20.
 
@@ -34,8 +34,8 @@ modes and Code_Aster resources use the same parameter-file approach as
 - Web midsurface: `Y=0`, `-a <= Z <= a`.
 - Top and bottom flange midsurfaces: `Z=+a` and `Z=-a`, `0 <= Y <= b`.
 - Three connected longitudinal `COQUE_3D / QUAD9` surfaces share nodes.
-- Two transverse **elastic end plates** span `0 <= Y <= b`, `-a <= Z <= a`.
-  Their initial thickness is `0.5 * web_thickness_m`, as in the existing
+- Two transverse **deformable end plates** span `0 <= Y <= b`, `-a <= Z <= a`.
+  In LA/LBA they are elastic. Their initial thickness is `0.5 * web_thickness_m`, as in the existing
   column example. They are **not** rigid diaphragms.
 
 For this thin-wall midsurface idealization, the centroid is
@@ -102,11 +102,11 @@ buckling.
 From `Columns/FlexuralTorsionalBuckling`:
 
 ```bash
-# Prepare mesh M03 and Code_Aster input files; do not start the solver.
-python3 run.py --stage lba --mesh-index 3 --prepare-only
+# Prepare mesh M01 and Code_Aster input files; do not start the solver.
+python3 run.py --stage lba --mesh-index 1 --prepare-only
 
-# Run mesh M03.
-python3 run.py --stage lba --mesh-index 3
+# Run mesh M01.
+python3 run.py --stage lba --mesh-index 1
 
 # Run all configured mesh sizes.
 python3 run.py --stage lba
@@ -122,10 +122,49 @@ Results are kept in `results/lba/Mxx/`:
 | `Column_LA_stress.csv` | Nominal and measured midspan `SIXX` (MN/m²) |
 | `Column_LBA.med` | Buckling mode shapes |
 | `Column_LBA_modes.csv` | Positive load factors and critical loads (MN) |
-| `run_aster.log`, `Column_LA_LBA.mess` | Solver diagnostics |
+| `Column_LA_LBA.log`, `Column_LA_LBA.mess` | Solver diagnostics |
 
 A successful *input preparation* replaces the previous prepared inputs
 for the same mesh. A failed preparation preserves the previous folder.
+
+## Nonlinear analysis
+
+The nonlinear stage uses the same channel mesh, end loads and supports.
+Select the material law and modal imperfection in `parameters.json`.
+See [RIKS.md](RIKS.md) for material calibration, continuation, modal
+normalization, tangent inertia and plots.
+
+```bash
+python3 run.py --stage lba --mesh-index 1
+# Required only for a nonzero modal combination:
+python3 run.py --stage imperfection --mesh-index 1
+python3 run.py --stage riks --mesh-index 1
+python3 run.py --stage figures --mesh-index 1
+```
+
+An empty modal list or all zero amplitudes gives the perfect geometry.
+All nonzero coefficients are signed and normalized independently by L.
+Each combination has a separate `imp_<hash>` result folder; the same
+combination and material overwrite their previous run after input
+preparation succeeds. Copy results before changing solver or material
+parameters within the same case. Use `--prepare-only` to inspect
+solver inputs without running Code_Aster.
+
+| File | Purpose |
+| --- | --- |
+| `generate_mesh.py` | Channel mesh, supports, monitoring nodes and pilot group |
+| `Column_LA_LBA.comm` | Linear elasticity and elastic buckling modes |
+| `Column_Imperfection.comm` | Independent modal scaling and geometric superposition |
+| `Column_Riks.comm` | Nonlinear equilibrium and through-thickness fields |
+| `pivot_tracking.py` | Postprocess MUMPS factorization messages |
+| `plot_results.py` | Equilibrium and tangent-inertia plots |
+| `run.py` | Prepare and execute one stage |
+| `RIKS.md` | Nonlinear formulation and usage |
+
+The pilot group contains only the eight perimeter nodes of QUAD9 elements
+carrying translations, deduplicated at shared edges. The ninth center-only
+node must not be used by LONG_ARC. This new group changes the mesh file
+fingerprint, so regenerate LBA results before the first imperfect run.
 
 ## Validation scope
 
@@ -140,7 +179,4 @@ smallest shell eigenvalue with the global flexural-torsional mode
 without inspecting its shape. A separate mesh convergence study is also
 required.
 
-**Execution status:** input generation can be checked with
-`--prepare-only`. An actual Code_Aster run is required to verify the
-stress uniformity and buckling loads; no numerical results are claimed
-in this README.
+**Execution status:** the nonlinear extension requires solver validation. The reported elastic benchmark from the earlier run is approximately 0.379758 MN, within about 0.15% of Brush; rerun LA/LBA for the updated mesh file. No new solver result is claimed here.

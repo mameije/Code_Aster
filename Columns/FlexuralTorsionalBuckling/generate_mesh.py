@@ -127,6 +127,8 @@ def generate_mesh(path: Path, geometry: dict, target: float) -> dict:
         "TWIST_A": [twist_a], "TWIST_B": [twist_b],
         "MID_TOP": [probe_top], "MID_WEB": [probe_web],
         "MID_BOTTOM": [probe_bottom],
+        # LONG_ARC uses only physical translational nodes, in mesh order.
+        "PILOT_NODES": [name for name, *_ in coords if name in translations],
     }
     groups_ma["SHELL"] = [eid for eid, _, _ in elements]
 
@@ -160,6 +162,8 @@ def generate_mesh(path: Path, geometry: dict, target: float) -> dict:
         "nx": nx, "ny": ny, "nz": nz,
         "num_quad9": len(elements), "num_nodes": len(nodes),
         "num_seg3": len(segments),
+        "pilot_nodes_with_translations": len(translations),
+        "quad9_center_only_nodes_excluded": len(coords) - len(translations),
         "max_axial_size_m": max(x_values[i+2]-x_values[i] for i in range(0,len(x_values)-2,2)),
         "max_flange_size_m": max(y_values[i+2]-y_values[i] for i in range(0,len(y_values)-2,2)),
         "max_web_size_m": max(z_values[i+2]-z_values[i] for i in range(0,len(z_values)-2,2)),
