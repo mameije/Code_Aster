@@ -10,7 +10,9 @@ example. All quantities use MN, m, s.
 The X axis follows the column, the web is at Y=0, and the flanges extend
 towards positive Y. Three longitudinal COQUE_3D/QUAD9 plates and two
 deformable end plates share nodes. The thin-wall area is
-`A=2*b*tf+2*a*tw`. The centroid is at `Yc=b*b*tf/A, Zc=0`.
+```math
+A=2bt_f+2at_w,\qquad Y_C=\frac{b^2t_f}{A},\qquad Z_C=0.
+```
 
 | Node | Restraint |
 | --- | --- |
@@ -64,7 +66,7 @@ The `BILINEAR` parameters are separately editable in
 `D_SIGM_EPSI` is the **post-yield uniaxial tangent modulus**
 $E_T$, not the slope of the hardening function against accumulated
 plastic strain. Its equivalent plastic hardening modulus is
-$H=EE_T/(E-E_T)$.
+$H=\frac{EE_T}{E-E_T}$.
 
 ### Power-law steel: analytical curve for any positive exponent
 
@@ -73,7 +75,7 @@ In the adopted model, the limit of proportionality and the onset of plastic flow
 The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 (compression has the symmetric response under J2 plasticity):
 
-$$
+```math
 \varepsilon(\sigma)=
 \begin{cases}
 \sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
@@ -81,16 +83,16 @@ $$
 \left((\sigma-\sigma_p)/\sigma_p\right)^n,
 &\sigma>\sigma_p.
 \end{cases}
-$$
+```
 
 Its uniaxial tangent on the plastic branch is
 
-$$
+```math
 E_t(\sigma)=
 \frac{E}{
 1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
 }.
-$$
+```
 
 The input parameter `material.smooth.exponent` can be **any finite real
 number `n > 0`**; integer values are not required. The original
@@ -130,10 +132,10 @@ The `proof_stress` is defined by a 0.2% offset plastic strain;
 `proportional_limit_MN_m2` is the end of linear proportionality. They need
 not be the same. The driver calculates `A_PUIS` analytically:
 
-$$
+```math
 a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
-$$
+```
 
 For the original InelasticBuckling calibration,
 $E=200000$ MN/m², $\sigma_p=200$ MN/m²,
@@ -171,17 +173,20 @@ Regenerating LBA can reverse a mode or change a nearly degenerate modal
 basis. Inspect mode shapes and retain the original MED for reproducibility;
 no automatic sign or cross-mesh mode matching is performed.
 
-For translations u_i^(k) of mode k, define
+For the nodal translations $\boldsymbol{u}_i^{(k)}$ of mode $k$, define
 
-```text
-m_k = max_i ||u_i^(k)||_2
-c_k = alpha_k * L / m_k
-X_i^imp = X_i^0 + sum_k c_k * u_i^(k)
+```math
+\begin{aligned}
+m_k&=\max_i\left\|\boldsymbol{u}_i^{(k)}\right\|_2,\\
+c_k&=\frac{\alpha_kL}{m_k},\\
+\boldsymbol{X}_i^{\mathrm{imp}}&=\boldsymbol{X}_i^0+
+\sum_kc_k\boldsymbol{u}_i^{(k)}.
+\end{aligned}
 ```
 
 The norm is three-dimensional (DX, DY, DZ), over available translational
 nodes, including end plates. Rotational DOFs are not added to coordinates.
-Each contribution has maximum norm |alpha_k| L. Do not renormalize the
+Each contribution has maximum norm $|\alpha_k|L$. Do not renormalize the
 sum; its maximum generally differs from the sum of individual maxima.
 The imperfection is a new unloaded reference geometry, not a preloaded
 displacement state.
@@ -274,7 +279,12 @@ It extracts the Lagrange DOF baseline from the actual messages, then adds
 negative_pivots, lagrange_dofs and negative_eigenvalues to the trajectory CSV.
 
 For independent double-Lagrange constraints, the physical negative
-inertia is the MUMPS negative count minus the Lagrange DOF count.
+inertia is the MUMPS negative count minus the Lagrange DOF count:
+
+```math
+n_-^{\mathrm{physical}}=n_-^{\mathrm{MUMPS}}-n_{\mathrm{Lagrange}}.
+```
+
 Seven scalar restraints suggest fourteen Lagrange DOFs for this model;
 the actual count is read, not hard-coded. A symmetric tangent is required;
 LU pivots in NONSYM are not an inertia measure. This counts eigenvalues
@@ -290,8 +300,8 @@ The CSV retains step_order, pseudo_time, arc_increment_m, arc_length_m,
 LPF, P_MN, ux_ref_b_m, shortening_m, shortening_over_L, uy_mid_m and
 uy_mid_over_L. It adds uz_mid_m, uz_mid_over_L and drx_mid_rad.
 
-The compressive force is LPF times the reference force. Shortening is
-minus UX of REF_B. At MID_WEB=(L/2,0,0) in the perfect mesh, DY and DZ
+The compressive force is $P=\mathrm{LPF}\,P_{\mathrm{ref}}$.
+Shortening is $\Delta=-u_x(\mathrm{REF\_B})$. At MID_WEB=(L/2,0,0) in the perfect mesh, DY and DZ
 measure the two transverse components and DRX is the local longitudinal
 web rotation about global X, in radians. These are increments relative
 to the actual initial mesh, including for imperfect cases. DRX is a
@@ -359,8 +369,9 @@ in parameters.json determines the results directory. All available
 combinations for the selected mesh and compatible material parameters
 are plotted together; incompatible geometries, elastic references,
 material parameters and integration-layer counts are rejected.
-The five abscissas are s/L, shortening/L, uy/L, uz/L and DRX in radians.
-The common ordinate is P/Pcr,LBA^(1), from positive mode 1 on the same
+The five abscissas are $s/L$, $\Delta/L$, $u_y/L$, $u_z/L$ and
+the local rotation $\varphi_x$ in radians.
+The common ordinate is $P/P_{\mathrm{cr,LBA}}^{(1)}$, from positive mode 1 on the same
 perfect mesh with compatible elastic properties and reference load.
 The reference is independent of the imperfection mode indices.
 No analytical fallback is used. All archived points retain continuation

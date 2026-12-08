@@ -5,8 +5,7 @@ loading follow the channel column example in Brush and Almroth, *Buckling of
 Bars, Plates, and Shells*, Section 2.3, pp. 49-51, Fig. 2.20.
 
 The code **does not** calculate torsion/warping section properties or solve
-Brush's analytical characteristic equation. Those calculations and the final
-comparison with the analytical reference are performed separately.
+Brush's analytical characteristic equation. The analytical results reported by Brush are recorded below for comparison with the numerical model.
 
 ## Units and input
 
@@ -40,7 +39,9 @@ modes and Code_Aster resources use the same parameter-file approach as
 
 For this thin-wall midsurface idealization, the centroid is
 
-`A = 2*b*tf + 2*a*tw`, `Yc = b*b*tf/A`, `Zc = 0`.
+```math
+A=2bt_f+2at_w,\qquad Y_C=\frac{b^2t_f}{A},\qquad Z_C=0.
+```
 
 The mesh generator automatically creates *real QUAD9 corner nodes* at
 `REF_A=(0,Yc,0)` and `REF_B=(L,Yc,0)` for every configured mesh size.
@@ -73,7 +74,12 @@ introduced along the cross sections.
 The reference compression is distributed as edge forces on **both ends**
 of the three *longitudinal* plates:
 
-`q_flange = P_ref*tf/A`, `q_web = P_ref*tw/A` (MN/m).
+```math
+q_{\mathrm{flange}}=\frac{P_{\mathrm{ref}}t_f}{A},\qquad
+q_{\mathrm{web}}=\frac{P_{\mathrm{ref}}t_w}{A}.
+```
+
+The line-load intensities are in MN/m.
 
 The resultants are `+P_ref` on end A and `-P_ref` on end B. Their line
 of action passes through the cross-section centroid. End plates receive
@@ -166,11 +172,88 @@ carrying translations, deduplicated at shared edges. The ninth center-only
 node must not be used by LONG_ARC. This new group changes the mesh file
 fingerprint, so regenerate LBA results before the first imperfect run.
 
-## Validation scope
+## Analytical reference: Brush and Almroth
 
-Brush reports approximately **85,500 lbf** for the minimum global
-flexural-torsional buckling load of the **ideal bar model**. This is a
-reference from the book, not a result computed by this project.
+The following benchmark is taken from Section 2.3, pp. 49–51,
+Fig. 2.20 and Eqs. (2.71)–(2.73), of *Buckling of Bars, Plates, and Shells*
+(1975). It is the thin-walled **bar-theory** solution for a simply supported
+channel with free warping. In the original example, $a=4$ in,
+$h=0.20$ in, $L=120$ in, $E=29\times10^6$ psi and
+$G=11.2\times10^6$ psi.
+
+Brush uses centroidal principal axes $y,z$, with $y$ as the symmetry
+axis. The shear center lies on that axis, outside the channel.
+The magnitude of its offset from the centroid is $|y_s|=2.5$ in,
+and $z_s=0$. For the first longitudinal half-wave, the uncoupled
+flexural and torsional reference loads are
+
+```math
+P_y=\frac{\pi^2EI_{yy}}{L^2},\qquad
+P_z=\frac{\pi^2EI_{zz}}{L^2},\qquad
+P_{\phi}=\frac{A}{I_o}\left(\frac{\pi^2EC_w}{L^2}+GJ\right).
+```
+
+Here $J$ is the Saint-Venant torsion constant, $C_w$ the warping
+constant and $I_o$ the polar second moment about the shear center:
+
+```math
+I_o=I_{yy}+I_{zz}+A(y_s^2+z_s^2).
+```
+
+For this monosymmetric section, Eq. (2.73) factors into
+
+```math
+(P-P_z)\left[\frac{I_o}{A}(P-P_y)(P-P_{\phi})-P^2y_s^2\right]=0.
+```
+
+Thus $P_z$ is the independent flexural eigenvalue and the coupled
+flexural-torsional eigenvalues satisfy
+
+```math
+\frac{I_o}{A}(P-P_y)(P-P_{\phi})-P^2y_s^2=0.
+```
+
+The lower positive root of this quadratic is below $P_z$ and governs.
+
+### Published numerical reference loads
+
+The original values in lbf are reproduced from pp. 50–51. The MN column
+is a direct unit conversion using 1 lbf = 4.4482216152605 N; it does not
+imply greater accuracy than the rounded values in the book.
+
+| Quantity | Brush (lbf) | Converted (MN) |
+| --- | ---: | ---: |
+| Uncoupled flexural reference, $P_y$ | 678,000 | 3.015894 |
+| Independent flexural buckling, $P_z$ | 106,100 | 0.471956 |
+| Uncoupled torsional reference, $P_{\phi}$ | 89,600 | 0.398561 |
+| **Governing coupled flexural-torsional load, $P_{\mathrm{cr}}$** | **85,500** | **0.380323** |
+
+The loads $P_y$ and $P_{\phi}$ are reference terms in the coupled
+equation, not separate eigenvalues of the coupled channel.
+Brush also reports a mean critical compressive stress of 26,700 psi
+(approximately 184.09 MN/m²).
+
+### Comparison with the reported shell LBA
+
+| Result | Critical load (MN) |
+| --- | ---: |
+| Brush: governing flexural-torsional load | 0.380323 |
+| Code_Aster: previously reported first positive LBA mode | 0.379758 |
+
+The signed relative difference, calculated using the unrounded conversion
+of the published critical load, is
+
+```math
+\frac{P_{\mathrm{cr,FE}}-P_{\mathrm{cr,Brush}}}
+{P_{\mathrm{cr,Brush}}}\times100\approx-0.149\%.
+```
+
+The Code_Aster value was reported from an earlier run, not recomputed
+for this documentation update. The mesh index is not asserted here.
+The result is a useful elastic benchmark, not a validation of the
+nonlinear trajectories or of all shell buckling modes.
+
+## Validation scope
 
 The finite-element model has elastic end plates and a shell
 representation of the section, so the numerical mode and boundary
@@ -179,4 +262,4 @@ smallest shell eigenvalue with the global flexural-torsional mode
 without inspecting its shape. A separate mesh convergence study is also
 required.
 
-**Execution status:** the nonlinear extension requires solver validation. The reported elastic benchmark from the earlier run is approximately 0.379758 MN, within about 0.15% of Brush; rerun LA/LBA for the updated mesh file. No new solver result is claimed here.
+**Execution status:** the nonlinear extension requires solver validation. Rerun LA/LBA for the updated mesh file. No new solver result is claimed here.
