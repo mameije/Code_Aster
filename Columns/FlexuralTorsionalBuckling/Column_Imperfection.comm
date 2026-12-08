@@ -59,7 +59,7 @@ for source in sources:
     if modal_max <= 0.:
         raise RuntimeError("Zero translational modal norm")
     factor = alpha * length / modal_max
-    # Preserve the stored MED orientation, just as in InelasticBuckling.
+    # Preserve the stored MED orientation, just as in ElastoplasticBuckling.
     terms.append(_F(CHAM_GD=field, COEF_R=factor))
     contribution = factor * vectors
     combined = contribution.copy() if combined is None else combined + contribution

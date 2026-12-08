@@ -5,7 +5,7 @@ The structure follows Verification/C03/check_mesh.py: read the actual
 generated ASTER mesh, inspect every QUAD9 connectivity, and verify
 that LONG_ARC never requests translations at element-center nodes.
 
-Run from Columns/InelasticBuckling:
+Run from Columns/ElastoplasticBuckling:
     python3 check_mesh.py
 """
 from __future__ import annotations
