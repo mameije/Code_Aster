@@ -418,7 +418,7 @@ Riks does not need to be rerun if compatible LBA results exist.
 
 ## Commands
 
-From `Columns/InelasticBuckling/`:
+From `Columns/ElastoplasticBuckling/`:
 
 ```bash
 # Perfect-geometry nonlinear analysis (alpha = 0)
@@ -452,7 +452,7 @@ The imperfection stage is under `results/imperfection/Mxx`.
 Following the conventions in Verification/C03, one postprocessing command
 generates three separate equilibrium plots and three corresponding
 tangent-inertia plots (when inertia data exist). From
-`Columns/InelasticBuckling/`:
+`Columns/ElastoplasticBuckling/`:
 
 ```bash
 python3 run.py --stage figures --mesh-index 3

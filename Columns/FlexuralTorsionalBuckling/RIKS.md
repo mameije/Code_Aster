@@ -2,7 +2,7 @@
 
 This example extends the elastic Brush channel model to geometrically
 nonlinear equilibrium paths. It follows the independent stages and native
-Code_Aster continuation of Columns/InelasticBuckling, without changing that
+Code_Aster continuation of Columns/ElastoplasticBuckling, without changing that
 example. All quantities use MN, m, s.
 
 ## Mechanical model
@@ -30,7 +30,7 @@ are FIXE_CSTE and compression is FIXE_PILO. The end plates receive no
 direct edge forces.
 
 The three material options use the same selected material on all plates,
-including the end plates, as in InelasticBuckling. This is a modeling
+including the end plates, as in ElastoplasticBuckling. This is a modeling
 choice, not a rigid or permanently elastic end fixture. For this initial
 extension, the elastic properties are those of Brush, while the plastic
 parameters below are illustrative and independently editable.
@@ -114,7 +114,7 @@ The `VMIS_ISOT_PUIS` integrator regularizes the hardening law extremely
 close to zero accumulated plastic strain (about `p < 1e-10`).
 Consequently, mathematical derivative continuity of the ideal law does
 not imply identical behavior at the numerical regularization threshold.
-Riks trajectory tables for `n=1.5` were reported for the original InelasticBuckling example, not for this channel.
+Riks trajectory tables for `n=1.5` were reported for the original ElastoplasticBuckling example, not for this channel.
 All material choices still require independent solver validation for the channel.
 
 The example uses the following **explicitly illustrative parameters**:
@@ -137,7 +137,7 @@ a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
 ```
 
-For the original InelasticBuckling calibration,
+For the original ElastoplasticBuckling calibration,
 $E=200000$ MN/m², $\sigma_p=200$ MN/m²,
 $\sigma_{\mathrm{proof}}=250$ MN/m²,
 $\varepsilon_{p,\mathrm{proof}}=0.002$, and $n=1.5$ (giving `A_PUIS=16`).

@@ -153,7 +153,7 @@ The current resources are `ncpus=2`, `mpi_nbcpu=8`,
 
 ## Commands
 
-Run from `Columns/InelasticBuckling/`:
+Run from `Columns/ElastoplasticBuckling/`:
 
 Before a nonlinear run, validate the actual QUAD9 topology and the
 pilot node groups (as in Verification C03):

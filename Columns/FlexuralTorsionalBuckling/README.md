@@ -25,7 +25,7 @@ The initial parameters convert the data printed in Brush to metric units:
 
 The reference axial compression is `1 MN`. The mesh sizes, number of LBA
 modes and Code_Aster resources use the same parameter-file approach as
-`Columns/InelasticBuckling`.
+`Columns/ElastoplasticBuckling`.
 
 ## Geometry and mesh
 

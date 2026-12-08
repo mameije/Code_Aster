@@ -92,7 +92,7 @@ the three-dimensional through-thickness stress distribution.
 
 ## Commands and results
 
-From `Columns/InelasticBuckling/`:
+From `Columns/ElastoplasticBuckling/`:
 
 ```bash
 # Prepare inputs without running the solver
