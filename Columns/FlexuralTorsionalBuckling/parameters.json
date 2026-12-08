@@ -14,7 +14,7 @@
     "nu": 0.2946428571428571
   },
   "mesh": {
-    "element_sizes_m": [0.1, 0.05, 0.025, 0.0125]
+    "element_sizes_m": [0.025, 0.0125]
   },
   "reference_force_MN": 1.0,
   "lba_num_modes": 12,
