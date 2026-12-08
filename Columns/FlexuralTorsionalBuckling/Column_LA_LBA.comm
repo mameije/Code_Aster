@@ -42,11 +42,16 @@ steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
 material = AFFE_MATERIAU(MAILLAGE=mesh,
                          AFFE=_F(TOUT="OUI", MATER=steel))
 
-# Supports are physical shell nodes at each cross-section centroid.
-# A: DX=DY=DZ=DRX=0. B: DY=DZ=DRX=0 (axial movement free).
+# Translations are restrained at the physical centroid nodes on end plates.
+# Twist is restrained at the web/end-plate junction (DRX in the web plane).
+# At the centroid, DRX is a weak drilling rotation normal to the end plate
+# and must not be used as the column's physical torsional restraint.
+# A: DX=DY=DZ=0, DRX=0 on the web. B: DY=DZ=0, DRX=0 on the web.
 supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=(
-    _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0., DRX=0.),
-    _F(GROUP_NO="REF_B", DY=0., DZ=0., DRX=0.),
+    _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0.),
+    _F(GROUP_NO="REF_B", DY=0., DZ=0.),
+    _F(GROUP_NO="TWIST_A", DRX=0.),
+    _F(GROUP_NO="TWIST_B", DRX=0.),
 ))
 
 # Equal/opposite edge tractions give axial compression without eccentricity.
