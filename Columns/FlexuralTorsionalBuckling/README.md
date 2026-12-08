@@ -1,0 +1,137 @@
+# Flexural-torsional buckling of a channel column (Brush)
+
+A small elastic **LA/LBA** teaching example for Code_Aster. The geometry and
+loading follow the channel column example in Brush and Almroth, *Buckling of
+Bars, Plates, and Shells*, Section 2.3, pp. 49-51, Fig. 2.20.
+
+The code **does not** calculate torsion/warping section properties or solve
+Brush's analytical characteristic equation. Those calculations and the final
+comparison with the analytical reference are performed separately.
+
+## Units and input
+
+**MN, m, s** throughout. Edit only `parameters.json` to change the model.
+
+The initial parameters convert the data printed in Brush to metric units:
+
+| Quantity | Initial value | Meaning |
+| --- | ---: | --- |
+| `length_m` | 3.048 | 120 in |
+| `flange_width_m` | 0.1016 | Brush's `a = 4 in` |
+| `web_half_height_m` | 0.1016 | Channel total midline height `2a` |
+| `flange_thickness_m` | 0.00508 | Brush's `h = 0.20 in` |
+| `web_thickness_m` | 0.00508 | Brush's `h = 0.20 in` |
+| `E_MN_m2` | 199947.9615 | 29 x 10^6 psi |
+| `nu` | 0.2946428571 | Consistent with Brush's `G = 11.2 x 10^6 psi` |
+
+The reference axial compression is `1 MN`. The mesh sizes, number of LBA
+modes and Code_Aster resources use the same parameter-file approach as
+`Columns/InelasticBuckling`.
+
+## Geometry and mesh
+
+- Longitudinal axis: **X**.
+- Web midsurface: `Y=0`, `-a <= Z <= a`.
+- Top and bottom flange midsurfaces: `Z=+a` and `Z=-a`, `0 <= Y <= b`.
+- Three connected longitudinal `COQUE_3D / QUAD9` surfaces share nodes.
+- Two transverse **elastic end plates** span `0 <= Y <= b`, `-a <= Z <= a`.
+  Their initial thickness is `0.5 * web_thickness_m`, as in the existing
+  column example. They are **not** rigid diaphragms.
+
+For this thin-wall midsurface idealization, the centroid is
+
+`A = 2*b*tf + 2*a*tw`, `Yc = b*b*tf/A`, `Zc = 0`.
+
+The mesh generator automatically creates *real QUAD9 corner nodes* at
+`REF_A=(0,Yc,0)` and `REF_B=(L,Yc,0)` for every configured mesh size.
+It also creates three midspan stress-monitoring nodes. Every element edge
+is no longer than the requested target size; `mesh.json` records actual
+subdivisions, centroid and element sizes.
+
+The profile is an **idealized sharp-corner, thin-wall section**; no fillets
+or thickness overlap corrections are modeled.
+
+## Supports and axial loading
+
+| Node group | Prescribed degrees of freedom |
+| --- | --- |
+| `REF_A` | `DX=DY=DZ=DRX=0` |
+| `REF_B` | `DY=DZ=DRX=0` |
+
+All other degrees of freedom remain free. No rigid kinematic ties are
+introduced along the cross sections.
+
+The reference compression is distributed as edge forces on **both ends**
+of the three *longitudinal* plates:
+
+`q_flange = P_ref*tf/A`, `q_web = P_ref*tw/A` (MN/m).
+
+The resultants are `+P_ref` on end A and `-P_ref` on end B. Their line
+of action passes through the cross-section centroid. End plates receive
+no direct edge forces.
+
+## LA, LBA and stress check
+
+`Column_LA_LBA.comm` performs:
+
+1. **LA:** elastic axial compression with `MECA_STATIQUE`.
+2. **Stress check:** extracts the global axial stress `SIXX` from the
+   *mid-surface layer* of each longitudinal plate at three midspan
+   points, and compares it with the nominal compression `-P_ref/A`.
+3. **LBA:** constructs `RIGI_GEOM` from the LA integration-point stress
+   state and solves the elastic buckling eigenproblem with `CALC_MODES`.
+
+The stress probes check the expected uniform axial compression **away from
+the end plates**. Differences are reported in percent; they are not
+silently accepted or used to modify the model. Check `LA_MOY_SIGM` in the
+MED output as well. Local disturbances at the supports and possible
+local plate-buckling modes are distinct from global flexural-torsional
+buckling.
+
+### Run
+
+From `Columns/FlexuralTorsionalBuckling`:
+
+```bash
+# Prepare mesh M03 and Code_Aster input files; do not start the solver.
+python3 run.py --stage lba --mesh-index 3 --prepare-only
+
+# Run mesh M03.
+python3 run.py --stage lba --mesh-index 3
+
+# Run all configured mesh sizes.
+python3 run.py --stage lba
+```
+
+Results are kept in `results/lba/Mxx/`:
+
+| File | Content |
+| --- | --- |
+| `shell.mail`, `mesh.json` | Mesh and its geometry/subdivisions |
+| `case.json`, `Column_LA_LBA.export` | Exact solver inputs |
+| `Column_LA.med` | LA displacement and shell stress fields |
+| `Column_LA_stress.csv` | Nominal and measured midspan `SIXX` (MN/m²) |
+| `Column_LBA.med` | Buckling mode shapes |
+| `Column_LBA_modes.csv` | Positive load factors and critical loads (MN) |
+| `run_aster.log`, `Column_LA_LBA.mess` | Solver diagnostics |
+
+A successful *input preparation* replaces the previous prepared inputs
+for the same mesh. A failed preparation preserves the previous folder.
+
+## Validation scope
+
+Brush reports approximately **85,500 lbf** for the minimum global
+flexural-torsional buckling load of the **ideal bar model**. This is a
+reference from the book, not a result computed by this project.
+
+The finite-element model has elastic end plates and a shell
+representation of the section, so the numerical mode and boundary
+behavior must be checked before comparing loads. Do not identify the
+smallest shell eigenvalue with the global flexural-torsional mode
+without inspecting its shape. A separate mesh convergence study is also
+required.
+
+**Execution status:** input generation can be checked with
+`--prepare-only`. An actual Code_Aster run is required to verify the
+stress uniformity and buckling loads; no numerical results are claimed
+in this README.
