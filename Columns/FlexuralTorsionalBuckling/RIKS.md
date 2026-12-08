@@ -36,7 +36,7 @@ parameters below are illustrative and independently editable.
 ## Elastic, bilinear and power-law steel
 
 The three constitutive options are selected in the common
-`parameters.json`, with the **same elastic modulus** and Poisson ratio
+`parameters.json` (initially `ELASTIC`), with the **same elastic modulus** and Poisson ratio
 for the entire channel section and the two deformable end plates:
 
 ```json
@@ -112,8 +112,8 @@ The `VMIS_ISOT_PUIS` integrator regularizes the hardening law extremely
 close to zero accumulated plastic strain (about `p < 1e-10`).
 Consequently, mathematical derivative continuity of the ideal law does
 not imply identical behavior at the numerical regularization threshold.
-New Riks trajectory tables have been reported for `n=1.5` (see below).
-Every other exponent still requires independent solver validation.
+Riks trajectory tables for `n=1.5` were reported for the original InelasticBuckling example, not for this channel.
+All material choices still require independent solver validation for the channel.
 
 The example uses the following **explicitly illustrative parameters**:
 
@@ -211,10 +211,10 @@ mode shapes and their signs.
 | GMNIA | BILINEAR or SMOOTH | One or more |
 
 ```bash
-python3 run.py --stage lba --mesh-index 3
-python3 run.py --stage imperfection --mesh-index 3
-python3 run.py --stage riks --mesh-index 3
-python3 run.py --stage figures --mesh-index 3
+python3 run.py --stage lba --mesh-index 1
+python3 run.py --stage imperfection --mesh-index 1
+python3 run.py --stage riks --mesh-index 1
+python3 run.py --stage figures --mesh-index 1
 ```
 
 The imperfection stage is required only when active coefficients exist.
@@ -318,7 +318,7 @@ integration. Three layers give seven distinct geometric levels,
 and five layers give eleven. Increasing `COQUE_NCOU` changes
 constitutive integration and **may change the Riks solution**;
 it is not merely a visualization option. It affects only Riks,
-not LBA, imperfection generation, or the elastic torsion test.
+not LBA or imperfection generation.
 
 For every archived converged state, `Column_Riks.med` retains `DEPL`
 and exports the following through-thickness fields:

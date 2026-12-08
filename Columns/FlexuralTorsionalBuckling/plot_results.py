@@ -107,6 +107,9 @@ def selected_lba_reference(index: int, case: dict, size_m: float,
         expected_mesh = sha256(perfect_riks_mesh)
     if sha256(shell_path) != expected_mesh:
         raise ValueError("Riks perfect mesh differs from LBA")
+    actual_mesh = sha256(riks_folder / "shell.mail")
+    if actual_mesh != case.get("input_mesh_sha256", expected_mesh):
+        raise ValueError("Riks input mesh differs from its recorded fingerprint")
 
     with csv_path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)

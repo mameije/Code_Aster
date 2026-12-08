@@ -102,11 +102,11 @@ buckling.
 From `Columns/FlexuralTorsionalBuckling`:
 
 ```bash
-# Prepare mesh M03 and Code_Aster input files; do not start the solver.
-python3 run.py --stage lba --mesh-index 3 --prepare-only
+# Prepare mesh M01 and Code_Aster input files; do not start the solver.
+python3 run.py --stage lba --mesh-index 1 --prepare-only
 
-# Run mesh M03.
-python3 run.py --stage lba --mesh-index 3
+# Run mesh M01.
+python3 run.py --stage lba --mesh-index 1
 
 # Run all configured mesh sizes.
 python3 run.py --stage lba
@@ -122,7 +122,7 @@ Results are kept in `results/lba/Mxx/`:
 | `Column_LA_stress.csv` | Nominal and measured midspan `SIXX` (MN/m²) |
 | `Column_LBA.med` | Buckling mode shapes |
 | `Column_LBA_modes.csv` | Positive load factors and critical loads (MN) |
-| `run_aster.log`, `Column_LA_LBA.mess` | Solver diagnostics |
+| `Column_LA_LBA.log`, `Column_LA_LBA.mess` | Solver diagnostics |
 
 A successful *input preparation* replaces the previous prepared inputs
 for the same mesh. A failed preparation preserves the previous folder.
@@ -135,11 +135,11 @@ See [RIKS.md](RIKS.md) for material calibration, continuation, modal
 normalization, tangent inertia and plots.
 
 ```bash
-python3 run.py --stage lba --mesh-index 3
+python3 run.py --stage lba --mesh-index 1
 # Required only for a nonzero modal combination:
-python3 run.py --stage imperfection --mesh-index 3
-python3 run.py --stage riks --mesh-index 3
-python3 run.py --stage figures --mesh-index 3
+python3 run.py --stage imperfection --mesh-index 1
+python3 run.py --stage riks --mesh-index 1
+python3 run.py --stage figures --mesh-index 1
 ```
 
 An empty modal list or all zero amplitudes gives the perfect geometry.

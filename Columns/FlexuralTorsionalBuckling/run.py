@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the channel LA/LBA, imperfection, Riks and figures stages.
 
-Edit parameters.json. Example: python3 run.py --stage riks --mesh-index 3
+Edit parameters.json. Example: python3 run.py --stage riks --mesh-index 1
 Each solver stage has independent inputs and results. Units: MN, m, s.
 """
 from __future__ import annotations
@@ -29,19 +29,16 @@ STAGES = {
         "stem": "Column_LA_LBA",
         "med_files": ("Column_LA.med", "Column_LBA.med"),
         "expected_csv": "Column_LBA_modes.csv",
-        "end_plates": True,
     },
     "imperfection": {
         "stem": "Column_Imperfection",
         "med_files": (),
         "expected_csv": "Column_Imperfection.json",
-        "end_plates": True,
     },
     "riks": {
         "stem": "Column_Riks",
         "med_files": ("Column_Riks.med",),
         "expected_csv": "Column_Riks_trajectory.csv",
-        "end_plates": True,
     },
 
 }
