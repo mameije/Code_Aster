@@ -50,7 +50,7 @@
     "initial_arc_step_m": 0.0001,
     "fixed_arc_step_m": 0.0001,
     "min_arc_step_m": 0.000001,
-    "max_arc_step_m": 0.0005,
+    "max_arc_step_m": 0.0001,
     "max_steps": 100,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
@@ -64,6 +64,6 @@
   },
   "imperfection": {
     "mode_positive": 2,
-    "amplitude_over_L": 0
+    "amplitude_over_L": 0.0001
   }
 }
