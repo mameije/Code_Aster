@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+"""Elastic axial compression and linearized buckling of a channel column.
+
+Three connected longitudinal COQUE_3D plates represent the channel.
+Two thin elastic end plates reduce local end distortion.
+All inputs come from case.json. Units: MN, m, s.
+"""
+from code_aster.Commands import *
+from pathlib import Path
+import csv
+import json
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+E = float(p["E_MN_m2"])
+nu = float(p["nu"])
+tf = float(p["flange_thickness_m"])
+tw = float(p["web_thickness_m"])
+te = float(p["end_plate_thickness_m"])
+A = float(p["section_area_m2"])
+P_ref = float(p["reference_force_MN"])
+nmax = int(p["lba_num_modes"])
+if not (E > 0. and tf > 0. and tw > 0. and te > 0. and
+        A > 0. and P_ref > 0. and nmax > 0):
+    raise ValueError("Invalid LA/LBA parameters")
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+             FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+model = AFFE_MODELE(MAILLAGE=mesh, AFFE=_F(
+    TOUT="OUI", PHENOMENE="MECANIQUE", MODELISATION="COQUE_3D"))
+section = AFFE_CARA_ELEM(MODELE=model, COQUE=(
+    _F(GROUP_MA=("FLANGE_TOP", "FLANGE_BOTTOM"), EPAIS=tf,
+       VECTEUR=(1., 0., 0.)),
+    _F(GROUP_MA="WEB", EPAIS=tw, VECTEUR=(1., 0., 0.)),
+    # The transverse plates lie in the YZ planes.
+    _F(GROUP_MA=("END_PLATE_A", "END_PLATE_B"), EPAIS=te,
+       VECTEUR=(0., 1., 0.)),
+))
+steel = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
+material = AFFE_MATERIAU(MAILLAGE=mesh,
+                         AFFE=_F(TOUT="OUI", MATER=steel))
+
+# Supports are physical shell nodes at each cross-section centroid.
+# A: DX=DY=DZ=DRX=0. B: DY=DZ=DRX=0 (axial movement free).
+supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=(
+    _F(GROUP_NO="REF_A", DX=0., DY=0., DZ=0., DRX=0.),
+    _F(GROUP_NO="REF_B", DY=0., DZ=0., DRX=0.),
+))
+
+# Equal/opposite edge tractions give axial compression without eccentricity.
+# Each force density is proportional to the corresponding plate thickness.
+qf = P_ref * tf / A  # MN/m
+qw = P_ref * tw / A  # MN/m
+load = AFFE_CHAR_MECA(MODELE=model, FORCE_ARETE=(
+    _F(GROUP_MA=("TOP_FLANGE_A", "BOTTOM_FLANGE_A"), FX=+qf),
+    _F(GROUP_MA="WEB_EDGE_A", FX=+qw),
+    _F(GROUP_MA=("TOP_FLANGE_B", "BOTTOM_FLANGE_B"), FX=-qf),
+    _F(GROUP_MA="WEB_EDGE_B", FX=-qw),
+))
+
+# LA: elastic prebuckling stress state for RIGI_GEOM.
+la = MECA_STATIQUE(MODELE=model, CHAM_MATER=material, CARA_ELEM=section,
+    EXCIT=(_F(CHARGE=supports), _F(CHARGE=load)))
+la = CALC_CHAMP(reuse=la, RESULTAT=la, CONTRAINTE=("SIGM_ELNO",))
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+          RESU=_F(RESULTAT=la, NOM_CHAM="DEPL"))
+
+# Mid-surface stress fields allow checking that axial stress is uniform.
+# Only the middle layer is used for the CSV stress probes.
+la_mid = None
+for layer in ("INF", "MOY", "SUP"):
+    extracted = POST_CHAMP(RESULTAT=la, EXTR_COQUE=_F(
+        NOM_CHAM="SIGM_ELNO", NUME_COUCHE=1, NIVE_COUCHE=layer))
+    IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+        RESU=_F(RESULTAT=extracted, NOM_CHAM="SIGM_ELNO",
+                NOM_CHAM_MED="LA_" + layer + "_SIGM"))
+    if layer == "MOY":
+        la_mid = extracted
+    else:
+        DETRUIRE(NOM=extracted)
+
+sigma_nominal = -P_ref / A  # MN/m^2 (compressive stress)
+with (root / "Column_LA_stress.csv").open(
+        "w", newline="", encoding="utf-8") as stream:
+    writer = csv.writer(stream)
+    writer.writerow(("location", "sigma_nominal_MN_m2", "sigma_x_MN_m2",
+                     "difference_percent"))
+    for label, group in (("top_flange", "MID_TOP"),
+                         ("web", "MID_WEB"),
+                         ("bottom_flange", "MID_BOTTOM")):
+        table = POST_RELEVE_T(ACTION=_F(
+            INTITULE="STRESS_" + group,
+            OPERATION="EXTRACTION", RESULTAT=la_mid,
+            NOM_CHAM="SIGM_ELNO", NOM_CMP="SIXX",
+            NUME_ORDRE=1, GROUP_NO=group))
+        values = [float(s) for s in table.EXTR_TABLE().SIXX.values()]
+        if not values:
+            raise RuntimeError("No axial stress at " + group)
+        sigma_x = sum(values) / len(values)
+        difference = 100. * (sigma_x - sigma_nominal) / abs(sigma_nominal)
+        writer.writerow((label, sigma_nominal, sigma_x, difference))
+        print("LA midspan", label, "SIXX=", sigma_x,
+              "MN/m2; nominal=", sigma_nominal, "MN/m2")
+DETRUIRE(NOM=la_mid)
+
+# LBA: elastic stiffness plus geometric stiffness of the LA state.
+pre_stress = CREA_CHAMP(TYPE_CHAM="ELGA_SIEF_R", OPERATION="EXTR",
+                        RESULTAT=la, NOM_CHAM="SIEF_ELGA", NUME_ORDRE=1)
+ke0 = CALC_MATR_ELEM(OPTION="RIGI_MECA", MODELE=model,
+                      CHAM_MATER=material, CARA_ELEM=section, CHARGE=supports)
+kg0 = CALC_MATR_ELEM(OPTION="RIGI_GEOM", MODELE=model,
+                      CARA_ELEM=section, SIEF_ELGA=pre_stress)
+numbering = NUME_DDL(MATR_RIGI=ke0)
+ke = ASSE_MATRICE(MATR_ELEM=ke0, NUME_DDL=numbering)
+kg = ASSE_MATRICE(MATR_ELEM=kg0, NUME_DDL=numbering)
+modes = CALC_MODES(TYPE_RESU="MODE_FLAMB", MATR_RIGI=ke,
+    MATR_RIGI_GEOM=kg, OPTION="PLUS_PETITE",
+    CALC_CHAR_CRIT=_F(NMAX_CHAR_CRIT=nmax),
+    SOLVEUR_MODAL=_F(METHODE="SORENSEN", NMAX_ITER_SOREN=80),
+    VERI_MODE=_F(STURM="NON", STOP_ERREUR="OUI", SEUIL=1.e-6))
+access = modes.getAccessParameters(False)
+pairs = sorted((float(mu), int(order)) for mu, order in
+    zip(access["CHAR_CRIT"], access["NUME_ORDRE"]) if float(mu) > 0.)
+if not pairs:
+    raise RuntimeError("No positive buckling load factors found")
+with (root / "Column_LBA_modes.csv").open(
+        "w", newline="", encoding="utf-8") as stream:
+    writer = csv.writer(stream)
+    writer.writerow(("positive_mode", "NUME_ORDRE", "load_factor",
+                     "critical_load_MN"))
+    for index, (factor, order) in enumerate(pairs, 1):
+        writer.writerow((index, order, factor, factor * P_ref))
+IMPR_RESU(FORMAT="MED", UNITE=81,
+          RESU=_F(RESULTAT=modes, NOM_CHAM="DEPL"))
+print("LA/LBA:", len(pairs), "positive buckling modes")
+FIN()

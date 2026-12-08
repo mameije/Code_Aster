@@ -1,0 +1,27 @@
+{
+  "case_id": "Brush_Channel",
+  "units": "MN-m-s",
+  "geometry": {
+    "length_m": 3.048,
+    "flange_width_m": 0.1016,
+    "web_half_height_m": 0.1016,
+    "flange_thickness_m": 0.00508,
+    "web_thickness_m": 0.00508,
+    "end_plate_thickness_ratio_to_web": 0.5
+  },
+  "material": {
+    "E_MN_m2": 199947.9615019,
+    "nu": 0.2946428571428571
+  },
+  "mesh": {
+    "element_sizes_m": [0.1, 0.05, 0.025, 0.0125]
+  },
+  "reference_force_MN": 1.0,
+  "lba_num_modes": 12,
+  "resources": {
+    "ncpus": 2,
+    "mpi_nbcpu": 8,
+    "memory_limit_MB": 4096,
+    "time_limit_s": 3600
+  }
+}
