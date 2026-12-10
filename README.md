@@ -109,9 +109,14 @@ Original project code and documentation are offered under the
 dependencies and materials retain their own licenses and rights.
 The project is independent of the official Code_Aster development team.
 
-The official repository is curated by its maintainer. External change
-proposals are not being solicited at this stage; independent forks are
-welcome under the license terms.
+The official repository is developed and administered exclusively by its
+maintainer and authorized collaborators. External contributions, pull
+requests, issue submissions and discussion requests are not accepted.
+
+Users are welcome to download, clone or fork the repository, and to use,
+modify and redistribute their own copies under the MIT License. These
+permissions do not grant write access to the official repository. Users
+may independently maintain and develop their own forks.
 
 **Scientific use:** research and teaching examples are provided without
 a warranty of accuracy or fitness for structural design. Users must
