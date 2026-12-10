@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this repository, please cite it using the following metadata and identify the commit used."
+title: "Code_Aster: Computational studies in structural stability"
+type: software
+authors:
+  - family-names: Ameijeiras
+    given-names: "Mariano P."
+    affiliation: "Universidad Nacional de Córdoba, Argentina"
+repository-code: "https://github.com/mameije/Code_Aster"
+license: MIT

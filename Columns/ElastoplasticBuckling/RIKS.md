@@ -60,7 +60,7 @@ In the adopted model, the limit of proportionality and the onset of plastic flow
 The native `ECRO_PUIS` law describes the monotonic uniaxial curve
 (compression has the symmetric response under J2 plasticity):
 
-$$
+```math
 \varepsilon(\sigma)=
 \begin{cases}
 \sigma/E,&0\le\sigma\le\sigma_p,\\[3pt]
@@ -68,16 +68,16 @@ $$
 \left((\sigma-\sigma_p)/\sigma_p\right)^n,
 &\sigma>\sigma_p.
 \end{cases}
-$$
+```
 
 Its uniaxial tangent on the plastic branch is
 
-$$
+```math
 E_t(\sigma)=
 \frac{E}{
 1+an\left((\sigma-\sigma_p)/\sigma_p\right)^{n-1}
 }.
-$$
+```
 
 The input parameter `material.smooth.exponent` can be **any finite real
 number `n > 0`**; integer values are not required. The original
@@ -117,10 +117,10 @@ The `proof_stress` is defined by a 0.2% offset plastic strain;
 `proportional_limit_MN_m2` is the end of linear proportionality. They need
 not be the same. The driver calculates `A_PUIS` analytically:
 
-$$
+```math
 a=\frac{E\varepsilon_{p,\mathrm{proof}}}{\sigma_p}
 \left(\frac{\sigma_p}{\sigma_{\mathrm{proof}}-\sigma_p}\right)^n.
-$$
+```
 
 For the currently configured example,
 $E=200000$ MN/m², $\sigma_p=200$ MN/m²,
@@ -166,7 +166,7 @@ For LBA mode `k`, let the translational nodal displacements be
 `u_i^(k)=(ux_i,uy_i,uz_i)`. The modal amplitude is arbitrary. The
 imperfection stage therefore computes:
 
-$$
+```math
 \begin{array}{rl}
 u_{\max}^{(k)}
  &=\max_i\sqrt{u_{x,i}^{(k)2}+u_{y,i}^{(k)2}+u_{z,i}^{(k)2}}\\[8pt]
@@ -174,15 +174,15 @@ c&=\dfrac{\alpha L}{u_{\max}^{(k)}}\\[8pt]
 \mathbf{x}_i^{\mathrm{imp}}
  &=\mathbf{x}_i+c\mathbf{u}_i^{(k)}
 \end{array}
-$$
+```
 
 with signed $\alpha=\delta_0/L$. It then measures the actual
 nodal coordinate changes and **requires**:
 
-$$
+```math
 \max_i\|\mathbf{x}_i^{\mathrm{imp}}-\mathbf{x}_i\|
 =|\alpha|L
-$$
+```
 
 to within numerical tolerance. The norm uses *all shell nodes*, including
 the physical end plates, and all three translational components.
@@ -292,10 +292,10 @@ The separate `pivot_tracking.py` processor reads the finished
 successful factorization to an archived trajectory step. It determines
 the Lagrange multiplier DOF baseline directly from the solver log:
 
-$$
+```math
 n_{-}^{\mathrm{physical}}=
 n_{-}^{\mathrm{MUMPS}}-n_{\mathrm{Lagrange}}.
-$$
+```
 
 This formula requires a **real symmetric tangent and independent
 double-Lagrange constraints**. Its parallel MUMPS global-pivot behavior
@@ -565,49 +565,49 @@ the measured shortening or midspan displacement. The alternative
 For the idealized three-plate cross-section (without end-plate
 contributions) and the present `L=2.5 m`:
 
-$
+```math
 \begin{array}{rl}
 A&=2bt_f+(h-t_f)t_w=0.007665\ \mathrm{m}^2,\\[6pt]
 I_{\min}&=2.001123875\,10^{-5}\ \mathrm{m}^4,\\[6pt]
 P_E&=\dfrac{\pi^2EI_{\min}}{L^2}=6.320096321\ \mathrm{MN},\\[6pt]
 \sigma_E&=\dfrac{P_E}{A}=824.539637\ \mathrm{MN/m}^2.
 \end{array}
-$
+```
 
 The analytically calibrated `n=1.5` steel law and its
 uniaxial tangent modulus for $\sigma\geq200\ \mathrm{MN/m}^2$ are
 
-$
+```math
 \begin{array}{rl}
 \varepsilon(\sigma)&=\dfrac{\sigma}{200000}
 +0.002\left(\dfrac{\sigma-200}{50}\right)^{1.5},\\[8pt]
 E_t(\sigma)&=\dfrac{200000}{
 1+12\sqrt{(\sigma-200)/50}}.
 \end{array}
-$
+```
 
 The ideal pinned-column condition is
 
-$
+```math
 \begin{array}{rl}
 \sigma&=\dfrac{\pi^2E_t(\sigma)I_{\min}}{AL^2},\\[8pt]
 \sigma\left(1+12\sqrt{\dfrac{\sigma-200}{50}}\right)
 &=824.539637.
 \end{array}
-$
+```
 
 Solve the last scalar equation iteratively for $\sigma>200$
 (e.g. with a bracketed root solver or Newton iteration constrained
 to the plastic branch). The result is
 
-$
+```math
 \begin{array}{rl}
 \sigma_{\mathrm{cr},t}&=203.244629\ \mathrm{MN/m}^2,\\[6pt]
 E_t(\sigma_{\mathrm{cr},t})&=49298.935\ \mathrm{MN/m}^2,\\[6pt]
 P_{\mathrm{cr},t}&=A\sigma_{\mathrm{cr},t}
 =\boxed{1.557870\ \mathrm{MN}}.
 \end{array}
-$
+```
 
 This **Engesser tangent-modulus** value is a reference for a
 homogeneous ideal pinned column. It is *not* the numerical LBA load
@@ -627,9 +627,9 @@ The perfect model's counted inertia changes by one between two
 **archived converged** states. We can only bracket the numerical
 transition, not assign it to either endpoint:
 
-$
+```math
 1.588985<P_{\mathrm{transition}}\leq1.623086\ \mathrm{MN}.
-$
+```
 
 The two endpoints lie approximately **2.00% to 4.19% above** the
 ideal-column prediction. This difference is not a direct numerical
@@ -640,14 +640,14 @@ eigenvector or prove that a bifurcation was resolved.
 
 For the last available imperfect point (step 15):
 
-$
+```math
 \begin{array}{rl}
 P&=1.504048\ \mathrm{MN},\\[5pt]
 \delta=-u_x(\mathrm{REF_B})&=0.002599193\ \mathrm{m},\\[5pt]
 u_y(\mathrm{MID\_WEB})&=-0.002283575\ \mathrm{m},\\[5pt]
 n_-^{\mathrm{physical}}&=0.
 \end{array}
-$
+```
 
 Its load still increases along the provided 15 increments.
 No limit point or change of negative inertia is observed in the
