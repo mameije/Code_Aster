@@ -1,6 +1,16 @@
-# Axial compression and linear buckling of an idealized HEB 200 column
+# Elastic and elastoplastic buckling of an idealized HEB 200 column
 
-This document describes **linear elastic axial compression (LA)** and
+This self-contained study investigates elastic bifurcation and elastic or
+elastoplastic equilibrium paths of a shell model of a steel column.
+
+| Document | Scope |
+| --- | --- |
+| This README | Geometry, supports, LA/LBA, Euler references and reported nonlinear comparisons |
+| [RIKS.md](RIKS.md) | Material laws, prescribed single-mode imperfection, arc-length continuation, tangent inertia and Engesser reference |
+| [TORSION.md](TORSION.md) | Independent elastic torsion test; verification pending |
+| [Installation](../../INSTALLATION.md) | Reference software environment |
+
+The following linear-analysis sections describe **linear elastic axial compression (LA)** and
 **linearized bifurcation analysis (LBA)**. The mechanical loading of
 this analysis is exclusively axial. The solver commands are kept in
 the dedicated `Column_LA_LBA.comm` file.
@@ -50,13 +60,13 @@ The transverse end plates do not receive direct `FORCE_ARETE` loads.
 
 For the three-plate idealization:
 
-$$
+```math
 \begin{array}{rl}
 A&=2bt_f+(h-t_f)t_w\\[4pt]
 q_{\mathrm{flange}}&=\dfrac{P_{\mathrm{ref}}t_f}{A}\\[4pt]
 q_{\mathrm{web}}&=\dfrac{P_{\mathrm{ref}}t_w}{A}
 \end{array}
-$$
+```
 
 The edge-traction groups are `TOP_FLANGE_A/B`, `WEB_EDGE_A/B`, and
 `BOTTOM_FLANGE_A/B`. Each A group receives positive `FX`, and each
@@ -85,19 +95,19 @@ and intersections.
 The idealized three-plate section, with `h_w=h-t_f` and
 `z_f=h_w/2`, has
 
-$$
+```math
 \begin{array}{rl}
 A_s&=2bt_f+h_wt_w\\[6pt]
 I_{y,s}&=2\left(bt_fz_f^2+\dfrac{bt_f^3}{12}\right)+\dfrac{t_wh_w^3}{12}\\[8pt]
 I_{z,s}&=\dfrac{2t_fb^3}{12}+\dfrac{h_wt_w^3}{12}
 \end{array}
-$$
+```
 
 The Euler comparison loads for pinned ends are
 
-$$
+```math
 P_{E,i}=\frac{\pi^2EI_{i,s}}{L^2}.
-$$
+```
 
 At the current `L=2.5 m`, these values are **6.32010 MN** (weak-axis)
 and **17.74909 MN** (strong-axis). They are analytical benchmarks,
@@ -119,13 +129,13 @@ determines *all* subdivisions for each mesh. The initial values are:
 
 For each selected target size $\ell_e$, the generator computes:
 
-$$
+```math
 \begin{array}{rl}
 n_x&=\max\left(2,\left\lceil\dfrac{L}{\ell_e}\right\rceil\right)\\[6pt]
 n_y&=\max\left(2,\left\lceil\dfrac{b}{\ell_e}\right\rceil\right)\\[6pt]
 n_z&=\max\left(2,\left\lceil\dfrac{h-t_f}{\ell_e}\right\rceil\right)
 \end{array}
-$$
+```
 
 Here $n_x$ is the longitudinal subdivision count, $n_y$ the
 subdivision count **across each flange width**, and $n_z$ the count
@@ -223,7 +233,7 @@ its eigenmode, or the imperfect column's ultimate load.
 Inspect LA stress distributions and the modal LBA results before
 quantitative stability conclusions.
 
-## Related nonlinear stage
+## Related nonlinear and torsion stages
 
 The unified `run.py` launcher also provides a separate
 `--stage riks` analysis. See [RIKS.md](RIKS.md) for the selectable
@@ -232,3 +242,9 @@ normalized positive-LBA-mode imperfection; and the full nonlinear
 trajectory with axial shortening, arc-length parameter, and midspan
 horizontal displacement. The LA/LBA boundary conditions and its
 `Column_LA_LBA.comm` script remain independent.
+
+The independent elastic torsion test is documented in [TORSION.md](TORSION.md).
+The current imperfection configuration accepts a single positive LBA mode
+and signed amplitude, unlike the channel case, which supports combinations.
+All generated results are local; the reported nonlinear comparisons are
+historical evidence, not newly verified runs.

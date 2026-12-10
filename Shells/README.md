@@ -1,0 +1,5 @@
+# Shells
+
+Reserved for future computational studies of elastic and nonlinear stability of shells. No examples are implemented in this directory yet.
+
+See [CodeAster-Verification](https://github.com/mameije/CodeAster-Verification) for the separate verification project.

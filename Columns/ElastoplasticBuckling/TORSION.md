@@ -38,12 +38,12 @@ No ties are imposed at midspan or along the column length.
 For every end-section node `i` with coordinates `(y_i,z_i)`
 relative to the reference node `R`, the constraints are:
 
-$$
+```math
 \begin{array}{rl}
 u_{y,i}&=u_{y,R}-z_i\theta_{x,R}\\[4pt]
 u_{z,i}&=u_{z,R}+y_i\theta_{x,R}
 \end{array}
-$$
+```
 
 The axial displacement `u_x` is **not coupled** to the reference
 rotation. Axial warping is not restricted by a planarity relation.
@@ -75,14 +75,14 @@ the torques; no axial compression is applied.
 The calculation extracts the rotational degree of freedom `DRX`
 at each physical reference node and defines
 
-$$
+```math
 \begin{array}{rl}
 G&=\dfrac{E}{2(1+\nu)}\\[6pt]
 \Delta\theta&=\theta_B-\theta_A\\[6pt]
 J_{\mathrm{FE}}&=\dfrac{TL}{G|\Delta\theta|}\\[6pt]
 J_{\mathrm{SV}}&\approx\dfrac{1}{3}\left[2bt_f^3+(h-t_f)t_w^3\right]
 \end{array}
-$$
+```
 
 The output CSV retains the existing field name `J_MEF_m4`.
 The FE value is a test-dependent equivalent stiffness; it can be

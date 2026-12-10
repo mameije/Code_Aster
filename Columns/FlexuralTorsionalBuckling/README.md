@@ -7,6 +7,10 @@ Bars, Plates, and Shells*, Section 2.3, pp. 49-51, Fig. 2.20.
 The code **does not** calculate torsion/warping section properties or solve
 Brush's analytical characteristic equation. The analytical results reported by Brush are recorded below for comparison with the numerical model.
 
+See [RIKS.md](RIKS.md) for the nonlinear formulation, modal combinations,
+material laws and arc-length tracking, and [INSTALLATION.md](../../INSTALLATION.md)
+for the reference software environment.
+
 ## Units and input
 
 **MN, m, s** throughout. Edit only `parameters.json` to change the model.
@@ -23,9 +27,10 @@ The initial parameters convert the data printed in Brush to metric units:
 | `E_MN_m2` | 199947.9615 | 29 x 10^6 psi |
 | `nu` | 0.2946428571 | Consistent with Brush's `G = 11.2 x 10^6 psi` |
 
-The reference axial compression is `1 MN`. The mesh sizes, number of LBA
-modes and Code_Aster resources use the same parameter-file approach as
-`Columns/ElastoplasticBuckling`.
+The reference axial compression is `1 MN`. The current mesh target sizes are 0.025 m and 0.0125 m, with 12 requested
+LBA modes. Solver resources are defined in `parameters.json`.
+The default nonlinear material law is `ELASTIC`, and the initial modal
+imperfection is mode 1 with signed amplitude 0.0001 L (ID `I01`).
 
 ## Geometry and mesh
 
