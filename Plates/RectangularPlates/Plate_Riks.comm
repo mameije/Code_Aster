@@ -83,8 +83,11 @@ for dof in p["mesh"]["fixed_dofs"]:
     restraints.append(_F(GROUP_NO="FIX_"+dof, **{dof: 0.}))
 supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=tuple(restraints))
 
-# Dead edge forces per reference length, t = N n. Tension is positive.
-Nx, Ny, T = (float(p["loading"][k]) for k in ("Nx_MN_m", "Ny_MN_m", "Nxy_MN_m"))
+# Reference stresses in MPa (= MN/m²). Tension is positive.
+ref = p["reference_loading"]
+sx, sy, txy = ref["sigma_x_MPa"], ref["sigma_y_MPa"], ref["tau_xy_MPa"]
+# FORCE_ARETE needs dead line forces in MN/m, t = h sigma_ref n.
+Nx, Ny, T = h*sx, h*sy, h*txy
 tractions = []
 for edge, fx, fy in (("X_MIN", -Nx, -T), ("X_MAX", Nx, T),
                      ("Y_MIN", -T, -Ny), ("Y_MAX", T, Ny)):
@@ -207,8 +210,9 @@ for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
         internal = result.getField("VARI_ELGA", int(order)).toSimpleFieldOnCells()
         strains, _ = internal.getValuesWithDescription(["V1"], ["SHELL"])
         plastic = MPI.COMM_WORLD.allreduce(max(strains, default=0.), op=MPI.MAX)
+    # Nominal applied stresses. Local stresses after redistribution are in MED.
     rows.append((int(order), instant, arc-previous_arc, arc, eta,
-                 eta*Nx, eta*Ny, eta*T, -eta*Nx*b, -eta*Ny*a,
+                 eta*sx, eta*sy, eta*txy,
                  -ux_b[key]/a, -uy_d[key]/b, ux_d[key]/b,
                  w_c, w_q, w_c/h, w_q/h, w_max/h, plastic))
     previous_arc = arc
@@ -216,7 +220,7 @@ if MPI.COMM_WORLD.Get_rank() == 0:
     with (root / "Plate_Riks_trajectory.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(("step_order", "pseudo_time", "arc_increment_m", "arc_length_m", "LPF",
-            "Nx_MN_m", "Ny_MN_m", "Nxy_MN_m", "Px_MN", "Py_MN",
+            "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa",
             "shortening_AB_over_a", "shortening_AD_over_b", "shear_AD",
             "w_centre_m", "w_quarter_m", "w_centre_over_h", "w_quarter_over_h",
             "max_abs_w_over_h", "max_eq_plastic_strain"))

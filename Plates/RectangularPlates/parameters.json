@@ -11,10 +11,10 @@
     "y_min": "S",
     "y_max": "S"
   },
-  "loading": {
-    "Nx_MN_m": -0.003937007874015748,
-    "Ny_MN_m": 0,
-    "Nxy_MN_m": 0
+  "reference_loading": {
+    "sigma_x_MPa": -1.0,
+    "sigma_y_MPa": 0.0,
+    "tau_xy_MPa": 0.0
   },
   "material": {
     "E_MN_m2": 68948,

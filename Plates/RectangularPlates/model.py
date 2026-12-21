@@ -3,7 +3,7 @@ from decimal import Decimal
 from math import isfinite, pi
 from generate_mesh import EDGES, divisions
 
-LOADS = ("Nx_MN_m", "Ny_MN_m", "Nxy_MN_m")
+STRESSES = ("sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa")
 
 
 def number(x, scale=1):
@@ -30,7 +30,8 @@ def location(root, p, stage, index=None):
     g, mat = p["geometry"], p["material"]
     dims = "x".join(number(g[k], 1000) for k in ("a_m", "b_m", "thickness_m"))
     bc = "".join(p["boundary_conditions"][k] for k in EDGES)
-    loads = "_".join(k.split("_")[0]+number(p["loading"][k],1000) for k in LOADS)
+    sx, sy, txy = (number(p["reference_loading"][key]) for key in STRESSES)
+    loads = f"Sx{sx}_Sy{sy}_Txy{txy}_MPa"
     elastic = "E"+number(mat["E_MN_m2"])+"_nu"+number(mat["nu"])
     path = root / "results" / (dims+"_"+bc) / loads / elastic
     if stage == "lba":
@@ -70,8 +71,13 @@ def validate(p):
         raise ValueError("Edges must be S, F or C")
     if bc.count("F") >= 3 and "C" not in bc:
         raise ValueError("Unrestrained rigid rotation")
-    if not any(p["loading"][k] for k in LOADS):
-        raise ValueError("Zero reference load")
+    q = p.get("reference_loading")
+    if "loading" in p or not isinstance(q, dict) or set(q) != set(STRESSES):
+        raise ValueError("Use reference_loading in MPa with keys " + ", ".join(STRESSES))
+    if any(type(v) not in (int, float) or not isfinite(v) for v in q.values()):
+        raise ValueError("Reference stresses must be finite numbers in MPa")
+    if not any(q.values()):
+        raise ValueError("At least one reference stress must be nonzero")
     ns = p["mesh"]["elements_short_side"]
     if not ns or any(type(n)!=int or n<4 or n%4 for n in ns) or sorted(set(ns)) != ns:
         raise ValueError("Use increasing multiples of 4 on the short side")
@@ -126,16 +132,16 @@ def reference(p):
     """First positive thin-plate factor for the teaching cases, or None."""
     g, mat = p["geometry"], p["material"]
     a, b, h = g["a_m"], g["b_m"], g["thickness_m"]
-    x, y, t = (p["loading"][k] for k in LOADS)
+    x, y, t = (p["reference_loading"][k] for k in STRESSES)
     nu = mat["nu"]
-    xe = pi**2*mat["E_MN_m2"]*h**3/(12*(1-nu**2)*b**2)
+    sigma_e = pi**2*mat["E_MN_m2"]*(h/b)**2/(12*(1-nu**2))
     bc = "".join(p["boundary_conditions"][k] for k in EDGES)
     if bc == "SSSF" and a == 2*b and nu == 0.30 and x < 0 and y == t == 0:
-        return 0.6681*xe/(-x)
+        return 0.6681*sigma_e/(-x)
     if bc != "SSSS":
         return None
     if x == y == 0 and a == b:
-        return 9.325*xe/abs(t)   # 16 x 16 Ritz comparison
+        return 9.325*sigma_e/abs(t)   # 16 x 16 Ritz comparison
     if t == 0 and x < 0 and ((a == 2*b and y == 0) or a == b):
         # VN1 and square VN2. Restrict the comparison to the study ratios.
         if y/x in (0, 1, -1) or abs(y/x+3/7) < 1.e-12:
@@ -143,6 +149,6 @@ def reference(p):
             for m in (1, 2):
                 r = (m*b/a)**2
                 if -x*r-y > 0:
-                    candidates.append(xe*(r+1)**2/(-x*r-y))
+                    candidates.append(sigma_e*(r+1)**2/(-x*r-y))
             return min(candidates)
     return None
