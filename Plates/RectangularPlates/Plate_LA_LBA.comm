@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""Perfect XY plate. Elastic reference stresses and signed LBA factors."""
+from code_aster.Commands import *
+from mpi4py import MPI
+from pathlib import Path
+import csv
+import json
+import math
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+E, nu, h = p["E_MN_m2"], p["nu"], p["geometry"]["thickness_m"]
+a, b = p["geometry"]["a_m"], p["geometry"]["b_m"]
+nmax = p["lba_num_modes"]
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
+             FICHIER=str(root / "shell.mail"), TYPE="ASCII", ACCES="OLD")
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+model = AFFE_MODELE(MAILLAGE=mesh, AFFE=_F(
+    TOUT="OUI", PHENOMENE="MECANIQUE", MODELISATION="COQUE_3D"))
+section = AFFE_CARA_ELEM(MODELE=model, COQUE=_F(
+    GROUP_MA="SHELL", EPAIS=h, VECTEUR=(1., 0., 0.)))
+plate = DEFI_MATERIAU(ELAS=_F(E=E, NU=nu))
+material = AFFE_MATERIAU(MAILLAGE=mesh,
+                         AFFE=_F(TOUT="OUI", MATER=plate))
+
+# In-plane datum only. B lies on the X axis through A.
+# S restrains DZ and rotation about the in-plane edge normal.
+# C restrains DZ, DRX, DRY. F adds nothing. Groups include corners once.
+restraints = [_F(GROUP_NO="A_PIN", DX=0., DY=0.), _F(GROUP_NO="B_ROLL", DY=0.)]
+for dof in p["mesh"]["fixed_dofs"]:
+    restraints.append(_F(GROUP_NO="FIX_"+dof, **{dof: 0.}))
+supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=tuple(restraints))
+
+# Dead edge forces per reference length, t = N n. Tension is positive.
+Nx, Ny, T = (float(p["loading"][k]) for k in ("Nx_MN_m", "Ny_MN_m", "Nxy_MN_m"))
+tractions = []
+for edge, fx, fy in (("X_MIN", -Nx, -T), ("X_MAX", Nx, T),
+                     ("Y_MIN", -T, -Ny), ("Y_MAX", T, Ny)):
+    if fx or fy:
+        tractions.append(_F(GROUP_MA=edge, FX=fx, FY=fy))
+load = AFFE_CHAR_MECA(MODELE=model, FORCE_ARETE=tuple(tractions))
+
+# LA: elastic prebuckling stress state for RIGI_GEOM.
+la = MECA_STATIQUE(MODELE=model, CHAM_MATER=material, CARA_ELEM=section,
+    EXCIT=(_F(CHARGE=supports), _F(CHARGE=load)))
+la = CALC_CHAMP(reuse=la, RESULTAT=la, CONTRAINTE=("SIGM_ELNO",), FORCE=("REAC_NODA",))
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+          RESU=_F(RESULTAT=la, NOM_CHAM="DEPL"))
+
+# Mid-surface stress fields allow checking that membrane stresses are uniform.
+# Only the middle layer is used for the CSV stress probes.
+la_mid = None
+for layer in ("INF", "MOY", "SUP"):
+    extracted = POST_CHAMP(RESULTAT=la, EXTR_COQUE=_F(
+        NOM_CHAM="SIGM_ELNO", NUME_COUCHE=1, NIVE_COUCHE=layer))
+    IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80,
+        RESU=_F(RESULTAT=extracted, NOM_CHAM="SIGM_ELNO",
+                NOM_CHAM_MED="LA_" + layer + "_SIGM"))
+    if layer == "MOY":
+        la_mid = extracted
+    else:
+        DETRUIRE(NOM=extracted)
+
+# Interior checks include nominal zeros. Scale errors by the largest stress.
+def write_csv(name, columns, rows):
+    if MPI.COMM_WORLD.Get_rank() == 0:
+        with (root / name).open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(columns)
+            writer.writerows(rows)
+
+checks = []
+for component, target in (("SIXX", Nx/h), ("SIYY", Ny/h), ("SIXY", T/h)):
+    probe = POST_RELEVE_T(ACTION=_F(INTITULE=component, OPERATION="EXTRACTION",
+        RESULTAT=la_mid, NOM_CHAM="SIGM_ELNO", NOM_CMP=component,
+        NUME_ORDRE=1, GROUP_NO="INTERIOR"))
+    values = [float(row[component]) for row in probe.EXTR_TABLE()
+              if row.get(component) is not None]
+    error = max(abs(x-target) for x in values)
+    checks.append((component, target, sum(values)/len(values), error,
+                   100*error*h/max(abs(Nx), abs(Ny), abs(T))))
+write_csv("Plate_LA_stress.csv", ("component", "expected_MPa", "mean_MPa",
+          "max_error_MPa", "max_error_pct_of_peak"), checks)
+reactions = []
+for group, component in (("A_PIN","DX"), ("A_PIN","DY"), ("B_ROLL","DY")):
+    probe = POST_RELEVE_T(ACTION=_F(INTITULE=group+component, OPERATION="EXTRACTION",
+        RESULTAT=la, NOM_CHAM="REAC_NODA", NOM_CMP=component,
+        NUME_ORDRE=1, GROUP_NO=group))
+    value, = [float(row[component]) for row in probe.EXTR_TABLE()
+              if row.get(component) is not None]
+    reactions.append((group, component, value))
+write_csv("Plate_LA_reactions.csv", ("support", "component", "reaction_MN"), reactions)
+DETRUIRE(NOM=la_mid)
+
+# LBA: elastic stiffness plus geometric stiffness of the LA state.
+pre_stress = CREA_CHAMP(TYPE_CHAM="ELGA_SIEF_R", OPERATION="EXTR",
+                        RESULTAT=la, NOM_CHAM="SIEF_ELGA", NUME_ORDRE=1)
+ke0 = CALC_MATR_ELEM(OPTION="RIGI_MECA", MODELE=model,
+                      CHAM_MATER=material, CARA_ELEM=section, CHARGE=supports)
+kg0 = CALC_MATR_ELEM(OPTION="RIGI_GEOM", MODELE=model,
+                      CARA_ELEM=section, SIEF_ELGA=pre_stress)
+numbering = NUME_DDL(MATR_RIGI=ke0)
+ke = ASSE_MATRICE(MATR_ELEM=ke0, NUME_DDL=numbering)
+kg = ASSE_MATRICE(MATR_ELEM=kg0, NUME_DDL=numbering)
+modes = CALC_MODES(TYPE_RESU="MODE_FLAMB", MATR_RIGI=ke,
+    MATR_RIGI_GEOM=kg, OPTION="PLUS_PETITE",
+    CALC_CHAR_CRIT=_F(NMAX_CHAR_CRIT=nmax),
+    SOLVEUR_MODAL=_F(METHODE="SORENSEN", NMAX_ITER_SOREN=80),
+    VERI_MODE=_F(STURM="NON", STOP_ERREUR="OUI", SEUIL=1.e-6))
+access = modes.getAccessParameters(False)
+# Keep both signs. Positive-mode indices follow increasing positive LPF.
+pairs = sorted(zip(access["CHAR_CRIT"], access["NUME_ORDRE"]), key=lambda x: abs(x[0]))
+D = E*h**3/(12*(1-nu**2))
+XE = math.pi**2*D/b**2
+rows = []
+positive = 0
+for mu, order in pairs:
+    factor = float(mu)
+    if factor > 0.:
+        positive += 1
+    # k refers to |Nx| or, in pure shear, |Nxy|. In pure Y loading use |Ny|.
+    k = abs(factor*(Nx or T or Ny))/XE
+    rows.append((positive if factor > 0. else "", int(order), factor, k,
+                 factor*Nx, factor*Ny, factor*T, -factor*Nx*b, -factor*Ny*a))
+write_csv("Plate_LBA_modes.csv", ("positive_mode", "NUME_ORDRE", "load_factor", "k",
+          "Nx_MN_m", "Ny_MN_m", "Nxy_MN_m", "Px_MN", "Py_MN"), rows)
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=81,
+          RESU=_F(RESULTAT=modes, NOM_CHAM="DEPL"))
+FIN()

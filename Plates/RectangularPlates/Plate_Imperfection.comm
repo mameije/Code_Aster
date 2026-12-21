@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""Build a stress-free geometry using signed transverse modal amplitudes / h."""
+from code_aster.Commands import *
+from mpi4py import MPI
+from pathlib import Path
+import json
+import numpy as np
+
+root = Path(__file__).resolve().parent
+p = json.loads((root / "case.json").read_text(encoding="utf-8"))
+h = p["geometry"]["thickness_m"]
+nx, ny = p["mesh"]["nx"], p["mesh"]["ny"]
+perfect = root / "shell.mail"
+imperfect = root / "Plate_Imperfect.mail"
+
+DEBUT()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20, FICHIER=str(perfect),
+             TYPE="ASCII", ACCES="OLD")
+mesh = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=20)
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=81, FICHIER=str((root / p["lba_med"]).resolve()),
+             TYPE="BINARY", ACCES="OLD")
+modal = LIRE_RESU(TYPE_RESU="EVOL_ELAS", FORMAT="MED", UNITE=81,
+    MAILLAGE=mesh, TOUT_ORDRE="OUI",
+    FORMAT_MED=_F(NOM_CHAM="DEPL", NOM_CHAM_MED="modes___DEPL"))
+
+# Names N1, N2, ... follow the half-element grid in generate_mesh.py.
+# Only the transverse coordinate changes. Keep the sign of the stored mode.
+w = np.zeros((2*ny+1, 2*nx+1))
+records = []
+for source in p["modal_sources"]:
+    field = modal.getField("DEPL", source["lba_order"]).toSimpleFieldOnNodes()
+    values, (nodes, _) = field.getValuesWithDescription(["DZ"], ["TRANSL"])
+    dz = np.full_like(w, np.nan)
+    dz.flat[nodes] = values
+    # Heterosis centre carries rotations only. Interpolate its geometry
+    # from the four midsides (weight 1/2) and four corners (weight -1/4).
+    dz[1::2,1::2] = (
+        0.5*(dz[1::2,:-1:2]+dz[1::2,2::2]+dz[:-1:2,1::2]+dz[2::2,1::2])
+        -0.25*(dz[:-1:2,:-1:2]+dz[:-1:2,2::2]+dz[2::2,:-1:2]+dz[2::2,2::2]))
+    peak = float(np.max(np.abs(dz)))
+    if not np.isfinite(peak) or peak <= 0.:
+        raise ValueError("Incomplete or zero transverse mode")
+    factor = source["amplitude_over_h"]*h/peak
+    w += factor*dz
+    records.append(dict(source, modal_max=peak, scale=factor))
+peak = float(np.max(np.abs(w)))
+if not np.isfinite(peak) or peak <= 0.:
+    raise ValueError("Invalid combined imperfection")
+
+# Preserve every element and group. Re-read and check the exported shape.
+if MPI.COMM_WORLD.Get_rank() == 0:
+    lines = perfect.read_text(encoding="ascii").splitlines()
+    start = lines.index("COOR_3D")+1
+    for i, z in enumerate(w.flat):
+        lines[start+i] = lines[start+i].rsplit(None,1)[0] + f" {z:.15g}"
+    imperfect.write_text("\n".join(lines)+"\n", encoding="ascii")
+MPI.COMM_WORLD.Barrier()
+DEFI_FICHIER(ACTION="ASSOCIER", UNITE=83, FICHIER=str(imperfect),
+             TYPE="ASCII", ACCES="OLD")
+deformed = LIRE_MAILLAGE(FORMAT="ASTER", UNITE=83)
+actual = deformed.getCoordinates().toNumpy()[:,2]
+if not np.allclose(actual, w.ravel(), rtol=1.e-9, atol=1.e-14):
+    raise ValueError("Exported mesh differs from modal sum")
+IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=80, RESU=_F(MAILLAGE=deformed))
+if MPI.COMM_WORLD.Get_rank() == 0:
+    metadata = dict(modes=records, max_abs_w_m=peak, max_abs_w_over_h=peak/h,
+                    lba_med_sha256=p["lba_med_sha256"])
+    (root / "Plate_Imperfection.json").write_text(json.dumps(metadata, indent=2)+"\n")
+FIN()

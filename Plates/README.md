@@ -1,5 +1,13 @@
 # Plates
 
-Reserved for future computational studies of elastic and nonlinear stability of plates. No examples are implemented in this directory yet.
+[RectangularPlates](RectangularPlates/README.md) covers VN1–VN3, the force-loaded
+rectangular plates of the structural stability course. All three configurations
+allow elastic buckling and nonlinear continuation, with or without initial
+imperfections and plasticity. A single parameter file sets geometry, edge
+restraints, membrane forces, mesh and analysis options.
 
-See [CodeAster-Verification](https://github.com/mameije/CodeAster-Verification) for the separate verification project.
+The prescribed-shortening study VN4 is outside this model.
+
+See the [installation instructions](../INSTALLATION.md) for Code_Aster and
+the separate [verification repository](https://github.com/mameije/CodeAster-Verification)
+for independent benchmarks.
