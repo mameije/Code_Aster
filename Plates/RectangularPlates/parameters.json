@@ -76,8 +76,8 @@
     "material_model": "ELASTIC"
   },
   "resources": {
-    "ncpus": 2,
-    "mpi_nbcpu": 1,
+    "ncpus": 1,
+    "mpi_nbcpu": 8,
     "memory_limit_MB": 4096,
     "time_limit_s": 3600
   }
