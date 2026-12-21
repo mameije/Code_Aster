@@ -70,7 +70,8 @@ def inputs_for(p, stage, index, folder, tmp):
     mesh = tmp/"shell.mail"
     stats = generate_mesh(mesh, p, index)
     case = dict(geometry=p["geometry"], boundary_conditions=p["boundary_conditions"],
-                loading=p["loading"], E_MN_m2=p["material"]["E_MN_m2"],
+                reference_loading=p["reference_loading"],
+                E_MN_m2=p["material"]["E_MN_m2"],
                 nu=p["material"]["nu"], mesh=stats, perfect_mesh_sha256=digest(mesh))
     if stage == "lba":
         case["lba_num_modes"] = p["lba_num_modes"]

@@ -10,7 +10,7 @@ import math
 root = Path(__file__).resolve().parent
 p = json.loads((root / "case.json").read_text(encoding="utf-8"))
 E, nu, h = p["E_MN_m2"], p["nu"], p["geometry"]["thickness_m"]
-a, b = p["geometry"]["a_m"], p["geometry"]["b_m"]
+b = p["geometry"]["b_m"]
 nmax = p["lba_num_modes"]
 DEBUT()
 DEFI_FICHIER(ACTION="ASSOCIER", UNITE=20,
@@ -32,8 +32,11 @@ for dof in p["mesh"]["fixed_dofs"]:
     restraints.append(_F(GROUP_NO="FIX_"+dof, **{dof: 0.}))
 supports = AFFE_CHAR_MECA(MODELE=model, DDL_IMPO=tuple(restraints))
 
-# Dead edge forces per reference length, t = N n. Tension is positive.
-Nx, Ny, T = (float(p["loading"][k]) for k in ("Nx_MN_m", "Ny_MN_m", "Nxy_MN_m"))
+# Reference stresses in MPa (= MN/m²). Tension is positive.
+ref = p["reference_loading"]
+sx, sy, txy = ref["sigma_x_MPa"], ref["sigma_y_MPa"], ref["tau_xy_MPa"]
+# FORCE_ARETE needs dead line forces in MN/m, t = h sigma_ref n.
+Nx, Ny, T = h*sx, h*sy, h*txy
 tractions = []
 for edge, fx, fy in (("X_MIN", -Nx, -T), ("X_MAX", Nx, T),
                      ("Y_MIN", -T, -Ny), ("Y_MAX", T, Ny)):
@@ -71,7 +74,7 @@ def write_csv(name, columns, rows):
             writer.writerows(rows)
 
 checks = []
-for component, target in (("SIXX", Nx/h), ("SIYY", Ny/h), ("SIXY", T/h)):
+for component, target in (("SIXX", sx), ("SIYY", sy), ("SIXY", txy)):
     probe = POST_RELEVE_T(ACTION=_F(INTITULE=component, OPERATION="EXTRACTION",
         RESULTAT=la_mid, NOM_CHAM="SIGM_ELNO", NOM_CMP=component,
         NUME_ORDRE=1, GROUP_NO="INTERIOR"))
@@ -79,7 +82,7 @@ for component, target in (("SIXX", Nx/h), ("SIYY", Ny/h), ("SIXY", T/h)):
               if row.get(component) is not None]
     error = max(abs(x-target) for x in values)
     checks.append((component, target, sum(values)/len(values), error,
-                   100*error*h/max(abs(Nx), abs(Ny), abs(T))))
+                   100*error/max(abs(sx), abs(sy), abs(txy))))
 write_csv("Plate_LA_stress.csv", ("component", "expected_MPa", "mean_MPa",
           "max_error_MPa", "max_error_pct_of_peak"), checks)
 reactions = []
@@ -112,19 +115,19 @@ access = modes.getAccessParameters(False)
 # Keep both signs. Positive-mode indices follow increasing positive LPF.
 pairs = sorted(zip(access["CHAR_CRIT"], access["NUME_ORDRE"]), key=lambda x: abs(x[0]))
 D = E*h**3/(12*(1-nu**2))
-XE = math.pi**2*D/b**2
+sigma_e = math.pi**2*D/(b**2*h)
 rows = []
 positive = 0
 for mu, order in pairs:
     factor = float(mu)
     if factor > 0.:
         positive += 1
-    # k refers to |Nx| or, in pure shear, |Nxy|. In pure Y loading use |Ny|.
-    k = abs(factor*(Nx or T or Ny))/XE
+    # VN1 and VN2 use longitudinal stress. VN3 uses shear stress.
+    k = abs(factor*(sx or txy or sy))/sigma_e
     rows.append((positive if factor > 0. else "", int(order), factor, k,
-                 factor*Nx, factor*Ny, factor*T, -factor*Nx*b, -factor*Ny*a))
+                 factor*sx, factor*sy, factor*txy))
 write_csv("Plate_LBA_modes.csv", ("positive_mode", "NUME_ORDRE", "load_factor", "k",
-          "Nx_MN_m", "Ny_MN_m", "Nxy_MN_m", "Px_MN", "Py_MN"), rows)
+          "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa"), rows)
 IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=81,
           RESU=_F(RESULTAT=modes, NOM_CHAM="DEPL"))
 FIN()

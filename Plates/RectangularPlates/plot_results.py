@@ -6,7 +6,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt, font_manager
-from model import reference, analysis
+from model import STRESSES, reference, analysis
 
 for font in Path("/usr/share/texmf/fonts/opentype/public/lm").glob("lmroman10-*.otf"):
     font_manager.fontManager.addfont(str(font))
@@ -55,10 +55,10 @@ def trajectory(p, folder, rows, out):
 
 
 def abscissas(p):
-    q = p["loading"]
-    if q["Nx_MN_m"]:
+    q = p["reference_loading"]
+    if q["sigma_x_MPa"]:
         x = "shortening_AB_over_a", r"Shortening $-u_B/a$"
-    elif q["Ny_MN_m"]:
+    elif q["sigma_y_MPa"]:
         x = "shortening_AD_over_b", r"Shortening $-v_D/b$"
     else:
         x = "shear_AD", r"Corner displacement $u_D/b$"
@@ -82,9 +82,9 @@ def report(p, which, folders, stage):
             if first is None:
                 raise ValueError(f"No positive factor at {folder}. Check loads and requested modes")
             value = float(first["load_factor"])
-            row.update(LPF=value, k=first["k"], Px_MN=first["Px_MN"], Py_MN=first["Py_MN"],
-                       Nxy_MN_m=first["Nxy_MN_m"], reference_LPF=ref,
-                       error_pct=100*(value/ref-1) if ref else None)
+            row.update(LPF=value, k=first["k"])
+            row.update({key: first[key] for key in STRESSES})
+            row.update(reference_LPF=ref, difference_pct=100*(value/ref-1) if ref else None)
             if stage == "figures":
                 fig, ax = plt.subplots(figsize=(7,4))
                 ax.bar([r["NUME_ORDRE"] for r in modes], [float(r["load_factor"]) for r in modes])
@@ -92,7 +92,8 @@ def report(p, which, folders, stage):
                 save(fig,out,folder.name+"_modes")
         else:
             rows = read(folder,"Plate_Riks_trajectory.csv")
-            value = max(float(r["LPF"]) for r in rows)
+            peak = max(rows, key=lambda r: float(r["LPF"]))
+            value = float(peak["LPF"])
             brackets = transitions(rows)
             onset = next((r for r in rows if float(r["max_eq_plastic_strain"])>1.e-10),{})
             row.update(max_recorded_LPF=value, last_LPF=rows[-1]["LPF"],
@@ -101,6 +102,9 @@ def report(p, which, folders, stage):
                        inertia_changes=len(brackets) if "negative_eigenvalues" in rows[0] else None,
                        first_change_from_LPF=brackets[0][0]["LPF"] if brackets else None,
                        first_change_to_LPF=brackets[0][1]["LPF"] if brackets else None)
+            # All components refer to the same frame, including negative compression.
+            for prefix, state in (("at_max_LPF", peak), ("last", rows[-1])):
+                row.update({prefix+"_"+key: state[key] for key in STRESSES})
             if stage == "figures":
                 trajectory(p,folder,rows,out)
             else:

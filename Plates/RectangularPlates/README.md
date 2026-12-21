@@ -1,7 +1,7 @@
 # Rectangular plates under prescribed edge forces
 
 One editable [parameters.json](parameters.json) describes the plate, its supports,
-membrane loads and material. The labels VN1–VN3 below identify classroom examples.
+reference stresses and material. The labels VN1–VN3 below identify classroom examples.
 The solver uses the physical parameters for every calculation and directory name.
 
 **Verification status.** The numbers below are theoretical targets. A Code_Aster
@@ -44,24 +44,31 @@ skipped in batch plots. A stale folder requires a new analysis.
 
 Use MN, m, s throughout the JSON. Stresses in MN/m² are numerically equal to MPa.
 Keep $b=0.254$ m, $h=0.00254$ m, $E=68948$ MPa and $\nu=0.30$.
-Enter the table values in `geometry.a_m` and `loading`. For the second row
+Enter the table values in `geometry.a_m` and `reference_loading`. For the second row
 only, set `boundary_conditions.y_max` to `F`. All other edges use `S`.
 
-| Example | $a$ (m) | Nx_MN_m | Ny_MN_m | Nxy_MN_m | Thin-plate target |
+| Example | $a$ (m) | sigma_x_MPa | sigma_y_MPa | tau_xy_MPa | Thin-plate target |
 | --- | ---: | ---: | ---: | ---: | --- |
-| VN1 | 0.508 | -0.003937007874015748 | 0 | 0 | 16.08 kN, mode (2,1) |
-| VN1 free edge | 0.508 | -0.003937007874015748 | 0 | 0 | 2.686 kN, one longitudinal half-wave |
-| VN2 equal compression | 0.254 | -0.001 | -0.001 | 0 | $k=2$, (1,1) |
-| VN2 uniaxial | 0.254 | -0.001 | 0 | 0 | $k=4$, (1,1) |
-| VN2 mode crossing | 0.254 | -0.001 | 0.00042857142857142855 | 0 | $k=7$, (1,1) and (2,1) |
-| VN2 compression and tension | 0.254 | -0.001 | 0.001 | 0 | $k=25/3$, (2,1) |
-| VN3 positive shear | 0.254 | 0 | 0 | 0.001 | $k_s\simeq9.325$ |
-| VN3 negative shear | 0.254 | 0 | 0 | -0.001 | $k_s\simeq9.325$, reflected mode |
+| VN1 | 0.508 | -1 | 0 | 0 | −24.93 MPa, mode (2,1) |
+| VN1 free edge | 0.508 | -1 | 0 | 0 | −4.163 MPa, one longitudinal half-wave |
+| VN2 equal compression | 0.254 | -1 | -1 | 0 | $k=2$, (1,1) |
+| VN2 uniaxial | 0.254 | -1 | 0 | 0 | $k=4$, (1,1) |
+| VN2 mode crossing | 0.254 | -1 | 0.42857142857142855 | 0 | $k=7$, (1,1) and (2,1) |
+| VN2 compression and tension | 0.254 | -1 | 1 | 0 | $k=25/3$, (2,1) |
+| VN3 positive shear | 0.254 | 0 | 0 | 1 | $k_s\simeq9.325$ |
+| VN3 negative shear | 0.254 | 0 | 0 | -1 | $k_s\simeq9.325$, reflected mode |
 
-VN1 has a **total** reference force of 1 kN on each loaded side. VN2 and VN3
-use a **line force** of 1 kN/m. The coefficient uses the critical magnitude
-of the longitudinal line force for VN1 and VN2 and the shear line force for VN3,
-divided by $X_E=\pi^2D/b^2$, with $D=Eh^3/[12(1-\nu^2)]$.
+These are **reference stresses**. Compression is negative. For each load
+factor, multiply the three reference components by the factor to obtain
+the nominal stresses in MPa. With a unit reference component, the magnitude
+of the first positive factor gives the critical magnitude in MPa. Doubling
+all reference components halves the LBA factors for the same physical modes.
+
+For VN1 and VN2 the coefficient uses the critical longitudinal stress magnitude.
+For VN3 it uses the critical shear stress magnitude. Divide by
+$\sigma_E=\pi^2 E(h/b)^2/[12(1-\nu^2)]$. At the supplied VN1 dimensions a
+reference compression of 1 MPa gives 0.64516 kN on each loaded edge. The
+thin-plate critical force remains 16.08 kN.
 
 The convergence reference for VN3 is the 16 by 16 Ritz series. The two-term
 approximation gives 11.10 and the engineering expression gives 9.34. Compare
@@ -89,7 +96,18 @@ In-plane rigid motions are removed by fixing DX and DY at A (0,0) and DY at
 B (a,0). D is the corner (0,b). No edge is forced to stay straight in plane.
 
 The two solver inputs apply the same balanced dead line forces in global axes.
-Tension is positive. For $T=N_{xy}$ the tractions are
+Both command files multiply the reference stresses by the original thickness
+once to obtain the line forces in MN/m used by `FORCE_ARETE`.
+
+```math
+\begin{array}{rl}
+N_x&=h\sigma_{x,\mathrm{ref}}\\
+N_y&=h\sigma_{y,\mathrm{ref}}\\
+T&=h\tau_{xy,\mathrm{ref}}
+\end{array}
+```
+
+The outward normal determines the signs on each edge.
 
 | Side | FX | FY |
 | --- | ---: | ---: |
@@ -98,8 +116,7 @@ Tension is positive. For $T=N_{xy}$ the tractions are
 | y_min | $-T$ | $-N_y$ |
 | y_max | $T$ | $N_y$ |
 
-Check the three interior membrane stresses against the prescribed resultants
-divided by thickness. Check that A and B carry negligible in-plane reactions in
+Check the three interior membrane stresses against the reference stresses. Check that A and B carry negligible in-plane reactions in
 LA. The edge-stress and effective-width study for prescribed shortening belongs
 to VN4.
 
@@ -137,7 +154,16 @@ uniform nominal step with failure subdivisions. The norm uses DX, DY and DZ at
 the same 25 points on every mesh. Arc length measures continuation progress.
 Compare curves at common **physical** displacements and check step sensitivity.
 
-The trajectory CSV records the load factor, edge resultants, corner displacement
+The modal and trajectory CSVs report signed nominal stresses in
+`sigma_x_MPa`, `sigma_y_MPa` and `tau_xy_MPa`. The nonlinear values describe
+the applied load on the original section. Use MED to inspect local stress
+redistribution. The LBA convergence CSV gives the three stresses at the first
+positive mode. `difference_pct` compares its LPF with the theoretical reference.
+`change_pct` compares the current result with the preceding mesh. For Riks
+this mesh comparison uses the highest recorded LPF. The Riks summary reports
+the stresses at that increment and at the last increment separately.
+
+The trajectory CSV also records the load factor, corner displacement
 ratios, total centre and quarter-point ordinates, maximum absolute transverse
 ordinate on translation nodes and peak accumulated equivalent plastic strain
 at integration points. The centre lies on a nodal line for mode (2,1).
@@ -153,11 +179,11 @@ equivalent plastic strain above 1e-10.
 
 ## Result folders and replacement
 
-The folder name converts dimensions to mm and line forces to kN/m. For VN2
+The folder name uses dimensions in mm and reference stresses in MPa. For VN2
 under uniaxial compression the layout is
 
 ```text
-results/254x254x2.54_SSSS/Nx-1_Ny0_Nxy0/E68948_nu0.3/
+results/254x254x2.54_SSSS/Sx-1_Sy0_Txy0_MPa/E68948_nu0.3/
     LA_LBA/M01_4x4/
     IMP/M1_h0.01/M01_4x4/
     GNA/M01_4x4/
