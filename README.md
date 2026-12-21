@@ -24,8 +24,9 @@ The repository is under development; not every topic is implemented yet.
 | --- | --- | --- |
 | [Elastic and elastoplastic column buckling](Columns/ElastoplasticBuckling/README.md) | Idealized HEB 200, shell model; LA/LBA, single-mode imperfections, elastic and elastoplastic continuation; separate elastic torsion test | Euler references and reported power-law Riks trajectories; mesh convergence and ultimate load remain open |
 | [Flexural-torsional column buckling](Columns/FlexuralTorsionalBuckling/README.md) | Channel section, shell model; LA/LBA, single or combined modal imperfections, elastic and elastoplastic continuation | Reported elastic LBA comparison with Brush and Almroth; nonlinear verification remains pending |
+| [Rectangular plates](Plates/RectangularPlates/README.md) | Compression, combined normal forces and shear, with modal imperfections and Riks continuation | Thin-plate comparison targets for VN1–VN3. Solver validation pending |
 
-Both examples use native Code_Aster `COQUE_3D` shell modeling with `QUAD9`
+Both column examples use native Code_Aster `COQUE_3D` shell modeling with `QUAD9`
 elements and deformable end plates. They preserve their own geometry,
 boundary conditions, material laws and solver inputs.
 
@@ -72,8 +73,8 @@ python3 run.py --stage lba --mesh-index 1
 
 Each case has its own `parameters.json`, native `.comm` inputs and
 Python launcher. Read the case documentation before running nonlinear
-stages. A successful input preparation can replace an existing result
-folder; back up any data you wish to retain.
+stages. Column launchers can replace existing results during preparation. The plate
+launcher prepares inputs separately and checks completed runs before reuse.
 
 ## Repository structure and roadmap
 
@@ -81,7 +82,7 @@ folder; back up any data you wish to retain.
 | --- | --- |
 | [Columns/](Columns/README.md) | Two implemented column studies |
 | [Frames/](Frames/README.md) | Planned: Koiter–Roorda frame and built-up columns |
-| [Plates/](Plates/README.md) | Planned studies |
+| [Plates/](Plates/README.md) | Rectangular plate buckling and postbuckling |
 | [Rings/](Rings/README.md) | Planned studies |
 | [Shells/](Shells/README.md) | Planned studies |
 | [PluginsCoke3DVisualization/](PluginsCoke3DVisualization/README.md) | Optional ParaView visualization filter |

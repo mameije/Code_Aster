@@ -1,0 +1,84 @@
+{
+  "units": "MN-m-s",
+  "geometry": {
+    "a_m": 0.508,
+    "b_m": 0.254,
+    "thickness_m": 0.00254
+  },
+  "boundary_conditions": {
+    "x_min": "S",
+    "x_max": "S",
+    "y_min": "S",
+    "y_max": "S"
+  },
+  "loading": {
+    "Nx_MN_m": -0.003937007874015748,
+    "Ny_MN_m": 0,
+    "Nxy_MN_m": 0
+  },
+  "material": {
+    "E_MN_m2": 68948,
+    "nu": 0.3,
+    "bilinear": {
+      "yield_stress_MN_m2": 250,
+      "tangent_modulus_MN_m2": 2000
+    },
+    "smooth": {
+      "proof_stress_MN_m2": 250,
+      "proof_plastic_strain": 0.002,
+      "proportional_limit_MN_m2": 200,
+      "exponent": 1.5
+    }
+  },
+  "mesh": {
+    "elements_short_side": [
+      4,
+      8,
+      16,
+      32,
+      64
+    ]
+  },
+  "lba_num_modes": 12,
+  "imperfection": {
+    "modes": [
+      {
+        "mode_positive": 1,
+        "amplitude_over_h": 0.01
+      },
+      {
+        "mode_positive": 2,
+        "amplitude_over_h": 0
+      },
+      {
+        "mode_positive": 3,
+        "amplitude_over_h": 0
+      }
+    ]
+  },
+  "riks": {
+    "coque_ncou": 3,
+    "step_mode": "AUTO",
+    "total_arc_length_m": 0.015,
+    "initial_arc_step_m": 1e-05,
+    "fixed_arc_step_m": 0.0001,
+    "min_arc_step_m": 1e-06,
+    "max_arc_step_m": 0.0002,
+    "max_steps": 400,
+    "arc_scale_factor": 1,
+    "fast_newton_iterations": 4,
+    "step_increase_percent": 20,
+    "max_newton_iterations": 25,
+    "relative_residual_tolerance": 1e-06,
+    "failure_subdivision_count": 2,
+    "failure_subdivision_levels": 5,
+    "matrix_symmetry": "SYM",
+    "material_model": "ELASTIC"
+  },
+  "resources": {
+    "ncpus": 2,
+    "mpi_nbcpu": 1,
+    "memory_limit_MB": 4096,
+    "time_limit_s": 3600
+  }
+}
