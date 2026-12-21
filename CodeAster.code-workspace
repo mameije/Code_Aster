@@ -8,6 +8,10 @@
 		},
 		{
 			"path": "Shells/Viento"
+		},
+		{
+			"name": "SSH FS - helvetios-viento",
+			"uri": "ssh://helvetios-viento/home/mpameijeiras/Viento"
 		}
 	],
 	"settings": {}
