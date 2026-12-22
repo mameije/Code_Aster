@@ -70,6 +70,21 @@ $\sigma_E=\pi^2 E(h/b)^2/[12(1-\nu^2)]$. At the supplied VN1 dimensions a
 reference compression of 1 MPa gives 0.64516 kN on each loaded edge. The
 thin-plate critical force remains 16.08 kN.
 
+`Plate_LBA_modes.csv` reports two positive magnitudes for each mode.
+The convergence CSV uses the values for the first positive mode.
+`Ncr_MN_m` is the critical line load in MN/m and `Pcr_MN` is its integral
+over **one** loaded edge in MN. Both follow the component used for $k$.
+
+| Loading | $N_{\mathrm{cr}}$ | $P_{\mathrm{cr}}$ |
+| --- | --- | --- |
+| VN1, VN2 including biaxial loading | $h\lvert\sigma_{x,\mathrm{cr}}\rvert$ | $bN_{\mathrm{cr}}$ |
+| VN3, shear on the edge at $x=a$ | $h\lvert\tau_{xy,\mathrm{cr}}\rvert$ | $bN_{\mathrm{cr}}$ |
+| Pure $y$ loading | $h\lvert\sigma_{y,\mathrm{cr}}\rvert$ | $aN_{\mathrm{cr}}$ |
+
+For other combinations use the first nonzero reference component in the
+order $\sigma_x$, $\tau_{xy}$, $\sigma_y$. The three stress columns retain
+the signs of the complete load pattern.
+
 The convergence reference for VN3 is the 16 by 16 Ritz series. The two-term
 approximation gives 11.10 and the engineering expression gives 9.34. Compare
 both shear directions and inspect mode shapes in MED. At the VN2 crossing
@@ -150,8 +165,11 @@ or proof stress. The smooth model uses the proportional limit as first yield.
 Check sensitivity to `coque_ncou` when plastic zones develop through thickness.
 
 The initial arc settings are trial values. AUTO adapts the step. FIXED uses a
-uniform nominal step with failure subdivisions. The norm uses DX, DY and DZ at
-the same 25 points on every mesh. Arc length measures continuation progress.
+uniform nominal step with failure subdivisions. The norm uses DX, DY and DZ
+at every node with translations (`TRANSL`), including midside nodes and
+excluding rotation-only QUAD9 centres. M03 (32 by 16) uses 1,633 nodes.
+Arc length now depends on mesh density. A given arc length can reach
+different physical deflections on successive meshes.
 Compare curves at common **physical** displacements and check step sensitivity.
 
 The modal and trajectory CSVs report signed nominal stresses in
@@ -163,10 +181,12 @@ positive mode. `difference_pct` compares its LPF with the theoretical reference.
 this mesh comparison uses the highest recorded LPF. The Riks summary reports
 the stresses at that increment and at the last increment separately.
 
-The trajectory CSV also records the load factor, corner displacement
-ratios, total centre and quarter-point ordinates, maximum absolute transverse
-ordinate on translation nodes and peak accumulated equivalent plastic strain
-at integration points. The centre lies on a nodal line for mode (2,1).
+The trajectory CSV records the load factor, arc increment and accumulated
+arc length in metres. The centre and quarter-point
+ordinates include the initial imperfection. Use the quarter point
+$(a/4,b/2)$ for mode (2,1) because the centre lies on its nodal line.
+The CSV also reports the maximum absolute total ordinate divided by thickness
+and peak accumulated equivalent plastic strain at integration points.
 MED includes displacement and bottom, middle and top stress fields.
 
 With SYM, [pivot_tracking.py](pivot_tracking.py) reads the French MUMPS messages
@@ -176,6 +196,48 @@ negative directions. These intervals require refinement before interpreting a
 critical point. NONSYM omits inertia diagnostics. A maximum recorded load may
 simply be the last point. The convergence CSV also flags the first archived
 equivalent plastic strain above 1e-10.
+
+### Longitudinal shortening in Riks
+
+`Plate_Riks_trajectory.csv` records both measures at every archived state.
+Let $u(x,y)$ denote the displacement in the global $x$ direction at the
+original coordinates $(x,y)$. Shortening is positive in compression.
+
+| CSV column | Definition | Unit |
+| --- | --- | --- |
+| `shortening_AB_over_a` | $(u_A-u_B)/a=-u_B/a$ along the edge $y=0$ | dimensionless |
+| `mean_shortening_x_m` | Mean approach of the two edges $x=0$ and $x=a$ | m |
+| `mean_shortening_x_over_a` | Mean approach divided by the original length $a$ | dimensionless |
+
+The support at A fixes $u_A=0$. Other points on the left edge can move.
+The mean therefore uses displacements from **both** edges.
+
+```math
+\begin{array}{rl}
+\overline{\Delta a}&=\dfrac{1}{b}\displaystyle\int_0^b [u(0,y)-u(a,y)]\,dy\\[6pt]
+\overline{\Delta a}/a&=\dfrac{1}{ab}\displaystyle\int_0^b [u(0,y)-u(a,y)]\,dy
+\end{array}
+```
+
+On each edge, sort the nodes by the original $y$ coordinate. Each of the
+$n_y$ equal SEG3 elements has length $b/n_y$. Its end, middle and end
+displacements contribute to the edge mean with weights $(1,4,1)/(6n_y)$.
+This integrates the quadratic interpolation exactly. A shared end node
+contributes to both adjacent elements.
+
+For uniform approach the two ratios coincide. In postbuckling the edges
+can curve in plane, so the corner measurement can differ from the mean.
+For VN1, the uniform compressive line load has magnitude $P/b$ on each
+loaded edge. Its virtual work is $P\,\delta\overline{\Delta a}$, where
+$P$ is the compressive force on one edge. This explains why the mean
+is useful for the load–shortening curve.
+
+For nonzero reference $\sigma_x$, the individual Riks figure overlays
+the AB ratio (solid) and the mean ratio (dashed). Pivot markers follow
+the AB curve. The mesh comparison retains the AB ratio. The transverse
+corner measurement `shortening_AD_over_b` remains $-v_D/b$.
+These measurements are postprocessing only. They do not constrain the
+edges or enter the arc-length equation.
 
 ## Result folders and replacement
 

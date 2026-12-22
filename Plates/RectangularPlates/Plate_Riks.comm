@@ -100,8 +100,8 @@ excitation = (
 )
 
 # Arc-length control: the native pseudo-time is scale * arc_length_m.
-# The same 5 by 5 stations are used on every mesh; the requested
-# arc length is a continuation parameter, not a point displacement.
+# TRANSL includes every corner and midside node. QUAD9 centres have
+# rotations only. The displacement norm depends on mesh density.
 failure = _F(EVENEMENT="ERREUR", ACTION="DECOUPE",
     SUBD_METHODE="MANUEL",
     SUBD_PAS=int(r["failure_subdivision_count"]),
@@ -156,7 +156,7 @@ result = STAT_NON_LINE(
     EXCIT=excitation,
     COMPORTEMENT=_F(GROUP_MA="SHELL", RELATION=relation,
         DEFORMATION="GROT_GDEP"),
-    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="PILOT_NODES",
+    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="TRANSL",
         NOM_CMP=("DX", "DY", "DZ"), COEF_MULT=scale,
         EVOL_PARA="SANS", SELECTION="ANGL_INCR_DEPL"),
     INCREMENT=_F(LIST_INST=instants),
@@ -193,6 +193,23 @@ quarter = history("QUARTER", "DZ")
 initial = mesh.getCoordinates().toNumpy()
 wc0 = float(initial[mesh.getNodes("CENTRE")[0], 2])
 wq0 = float(initial[mesh.getNodes("QUARTER")[0], 2])
+
+
+def mean_edge_dx(field, group):
+    """Mean DX along one x face, integrated over the original width b."""
+    dx, (nodes, _) = field.getValuesWithDescription(["DX"], [group])
+    # Order by original Y, independently of edge orientation and field order.
+    ny = p["mesh"]["ny"]
+    if len(dx) != 2*ny+1 or len(set(nodes)) != 2*ny+1:
+        raise ValueError(f"Incomplete DX field on {group}")
+    ordered = sorted(zip(nodes, dx), key=lambda pair: initial[pair[0], 1])
+    u = [value for _, value in ordered]
+    # Each equal SEG3 spans b/ny. Integrate its quadratic interpolation
+    # with weights 1,4,1 and divide the sum of integrals by b.
+    return math.fsum(u[i] + 4*u[i+1] + u[i+2]
+                     for i in range(0, 2*ny, 2))/(6*ny)
+
+
 rows = []
 previous_arc = 0.
 for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
@@ -203,6 +220,8 @@ for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
     w_c = wc0 + centre[key]
     w_q = wq0 + quarter[key]
     displacements = result.getField("DEPL", int(order)).toSimpleFieldOnNodes()
+    # Positive when the mean distance between the two x faces decreases.
+    mean_shortening = mean_edge_dx(displacements, "X_MIN") - mean_edge_dx(displacements, "X_MAX")
     dz, (nodes, _) = displacements.getValuesWithDescription(["DZ"], ["TRANSL"])
     w_max = max(abs(initial[i,2]+z) for i,z in zip(nodes,dz))
     plastic = 0.
@@ -214,7 +233,8 @@ for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
     rows.append((int(order), instant, arc-previous_arc, arc, eta,
                  eta*sx, eta*sy, eta*txy,
                  -ux_b[key]/a, -uy_d[key]/b, ux_d[key]/b,
-                 w_c, w_q, w_c/h, w_q/h, w_max/h, plastic))
+                 w_c, w_q, w_c/h, w_q/h, w_max/h, plastic,
+                 mean_shortening, mean_shortening/a))
     previous_arc = arc
 if MPI.COMM_WORLD.Get_rank() == 0:
     with (root / "Plate_Riks_trajectory.csv").open("w", newline="", encoding="utf-8") as stream:
@@ -223,7 +243,8 @@ if MPI.COMM_WORLD.Get_rank() == 0:
             "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa",
             "shortening_AB_over_a", "shortening_AD_over_b", "shear_AD",
             "w_centre_m", "w_quarter_m", "w_centre_over_h", "w_quarter_over_h",
-            "max_abs_w_over_h", "max_eq_plastic_strain"))
+            "max_abs_w_over_h", "max_eq_plastic_strain",
+            "mean_shortening_x_m", "mean_shortening_x_over_a"))
         writer.writerows(rows)
 
 # ----------------------------------------------------------------------

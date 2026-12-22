@@ -37,8 +37,15 @@ def transitions(rows):
 def trajectory(p, folder, rows, out):
     # Preserve arc order, including turns and unloading.
     fig, axes = plt.subplots(1,2,figsize=(11,4.5))
+    load = [float(r["LPF"]) for r in rows]
     for ax, (key, label) in zip(axes, abscissas(p)):
-        ax.plot([float(r[key]) for r in rows], [float(r["LPF"]) for r in rows], lw=1.5)
+        compare = key == "shortening_AB_over_a"
+        ax.plot([float(r[key]) for r in rows], load, lw=1.5,
+                label="Corners AB" if compare else None)
+        if compare:
+            label = r"Longitudinal shortening $\Delta a/a$"
+            ax.plot([float(r["mean_shortening_x_over_a"]) for r in rows], load,
+                    "--", color="tab:orange", lw=1.5, label="Edge mean")
         ax.set(xlabel=label, ylabel="Load factor")
         if "negative_eigenvalues" in rows[0]:
             counts = [int(r["negative_eigenvalues"]) for r in rows]
@@ -49,6 +56,7 @@ def trajectory(p, folder, rows, out):
             for u,v in transitions(rows):
                 ax.plot([float(u[key]),float(v[key])], [float(u["LPF"]),float(v["LPF"])],
                         "ko-", markerfacecolor="none", markersize=7)
+        if compare or "negative_eigenvalues" in rows[0]:
             ax.legend(fontsize=9)
     fig.suptitle(analysis(p)+"   "+folder.name+"   "+p["riks"]["material_model"])
     save(fig,out,folder.name+"_trajectory")
@@ -84,6 +92,7 @@ def report(p, which, folders, stage):
             value = float(first["load_factor"])
             row.update(LPF=value, k=first["k"])
             row.update({key: first[key] for key in STRESSES})
+            row.update(Ncr_MN_m=first["Ncr_MN_m"], Pcr_MN=first["Pcr_MN"])
             row.update(reference_LPF=ref, difference_pct=100*(value/ref-1) if ref else None)
             if stage == "figures":
                 fig, ax = plt.subplots(figsize=(7,4))
