@@ -34,27 +34,34 @@ def transitions(rows):
             if u.get("negative_eigenvalues") != v.get("negative_eigenvalues")]
 
 
+def riks_axes(ax, label):
+    ax.locator_params(axis="x", nbins=5)
+    ax.set(xlabel=label, ylabel=r"Normalized load $\lambda/\lambda_{\mathrm{cr},1}$")
+    ax.axhline(1., color="0.35", ls="--", lw=1., zorder=1)
+
+
 def trajectory(p, folder, rows, out):
     # Preserve arc order, including turns and unloading.
     fig, axes = plt.subplots(1,2,figsize=(11,4.5))
-    load = [float(r["LPF"]) for r in rows]
+    load = [float(r["LPF_over_LPF_cr"]) for r in rows]
     for ax, (key, label) in zip(axes, abscissas(p)):
-        compare = key == "shortening_AB_over_a"
+        compare = key == "shortening_AB_over_h"
         ax.plot([float(r[key]) for r in rows], load, lw=1.5,
                 label="Corners AB" if compare else None)
         if compare:
-            label = r"Longitudinal shortening $\Delta a/a$"
-            ax.plot([float(r["mean_shortening_x_over_a"]) for r in rows], load,
+            ax.plot([float(r["mean_shortening_x_over_h"]) for r in rows], load,
                     "--", color="tab:orange", lw=1.5, label="Edge mean")
-        ax.set(xlabel=label, ylabel="Load factor")
+        riks_axes(ax, label)
         if "negative_eigenvalues" in rows[0]:
             counts = [int(r["negative_eigenvalues"]) for r in rows]
             for n in sorted(set(counts)):
                 segment = [r for r,c in zip(rows,counts) if c == n]
-                ax.scatter([float(r[key]) for r in segment], [float(r["LPF"]) for r in segment],
+                ax.scatter([float(r[key]) for r in segment],
+                           [float(r["LPF_over_LPF_cr"]) for r in segment],
                            s=12, label=f"{n} negative", color=plt.cm.tab10(n%10))
             for u,v in transitions(rows):
-                ax.plot([float(u[key]),float(v[key])], [float(u["LPF"]),float(v["LPF"])],
+                ax.plot([float(u[key]),float(v[key])],
+                        [float(u["LPF_over_LPF_cr"]),float(v["LPF_over_LPF_cr"])],
                         "ko-", markerfacecolor="none", markersize=7)
         if compare or "negative_eigenvalues" in rows[0]:
             ax.legend(fontsize=9)
@@ -65,12 +72,12 @@ def trajectory(p, folder, rows, out):
 def abscissas(p):
     q = p["reference_loading"]
     if q["sigma_x_MPa"]:
-        x = "shortening_AB_over_a", r"Shortening $-u_B/a$"
+        x = "shortening_AB_over_h", r"Longitudinal shortening $\Delta a/t$"
     elif q["sigma_y_MPa"]:
-        x = "shortening_AD_over_b", r"Shortening $-v_D/b$"
+        x = "shortening_AD_over_h", r"Shortening $-v_D/t$"
     else:
-        x = "shear_AD", r"Corner displacement $u_D/b$"
-    return (x, ("max_abs_w_over_h", r"Total $\max |w|/h$"))
+        x = "ux_D_over_h", r"Corner displacement $u_D/t$"
+    return (x, ("max_abs_w_over_h", r"Total $\max |w|/t$"))
 
 
 def report(p, which, folders, stage):
@@ -81,6 +88,10 @@ def report(p, which, folders, stage):
     previous = None
     if which == "riks" and stage == "convergence":
         fig, axes = plt.subplots(1,2,figsize=(11,4.5))
+        for ax, (key, label) in zip(axes, abscissas(p)):
+            riks_axes(ax, label)
+            if key == "shortening_AB_over_h":
+                ax.set_title("Corners AB (solid)     Edge mean (dashed)", fontsize=10)
     for folder in folders:
         mesh = json.loads((folder/"mesh.json").read_text())
         row = dict(mesh=folder.name, elements=mesh["num_quad9"], dofs=mesh["shell_dofs"])
@@ -106,6 +117,9 @@ def report(p, which, folders, stage):
             brackets = transitions(rows)
             onset = next((r for r in rows if float(r["max_eq_plastic_strain"])>1.e-10),{})
             row.update(max_recorded_LPF=value, last_LPF=rows[-1]["LPF"],
+                       LPF_cr=peak["LPF_cr"],
+                       max_recorded_LPF_over_LPF_cr=peak["LPF_over_LPF_cr"],
+                       last_LPF_over_LPF_cr=rows[-1]["LPF_over_LPF_cr"],
                        last_max_abs_w_over_h=rows[-1]["max_abs_w_over_h"],
                        first_plastic_LPF=onset.get("LPF"),
                        inertia_changes=len(brackets) if "negative_eigenvalues" in rows[0] else None,
@@ -117,10 +131,12 @@ def report(p, which, folders, stage):
             if stage == "figures":
                 trajectory(p,folder,rows,out)
             else:
-                for ax,(key,label) in zip(axes,abscissas(p)):
-                    ax.plot([float(r[key]) for r in rows], [float(r["LPF"]) for r in rows],
-                            label=folder.name)
-                    ax.set(xlabel=label,ylabel="Load factor")
+                load = [float(r["LPF_over_LPF_cr"]) for r in rows]
+                for ax,(key,_) in zip(axes,abscissas(p)):
+                    line, = ax.plot([float(r[key]) for r in rows], load, label=folder.name)
+                    if key == "shortening_AB_over_h":
+                        ax.plot([float(r["mean_shortening_x_over_h"]) for r in rows],
+                                load, "--", color=line.get_color())
         row["change_pct"] = 100*(value/previous-1) if previous else None
         previous = value
         summary.append(row)

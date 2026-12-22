@@ -35,7 +35,7 @@ python3 run.py --stage riks
 python3 run.py --stage convergence --analysis riks
 ```
 
-The last two stages of postprocessing, `figures` and `convergence`, work offline.
+The postprocessing stages `figures` and `convergence` work offline.
 Use `--analysis lba` for the signed modal spectrum and first positive load
 factor or `--analysis riks` for nonlinear trajectories. Missing mesh folders are
 skipped in batch plots. A stale folder requires a new analysis.
@@ -204,6 +204,52 @@ critical point. NONSYM omits inertia diagnostics. A maximum recorded load may
 simply be the last point. The convergence CSV also flags the first archived
 equivalent plastic strain above 1e-10.
 
+### Normalized Riks load
+
+Run LBA for the same plate, load pattern and mesh before Riks, including
+perfect GNA and GMNA cases. The reference is the elastic `load_factor`
+from the row with `positive_mode = 1` in that mesh's verified
+`Plate_LBA_modes.csv`. It stays the same for any combination of initial
+imperfection modes and for elastoplastic Riks analyses.
+
+| Trajectory column | Meaning |
+| --- | --- |
+| `LPF` | Signed load factor $\lambda$ at the archived state |
+| `LPF_cr` | First positive elastic LBA factor $\lambda_{\mathrm{cr},1}$ |
+| `LPF_over_LPF_cr` | Normalized load $\lambda/\lambda_{\mathrm{cr},1}$ |
+
+The ratio applies to compression, shear and combined proportional loading.
+The dashed horizontal line at one marks the elastic bifurcation load of
+the perfect plate. The imperfect trajectory can cross this line without
+a change of stability. Pivot markers use the same normalized ordinate.
+
+The launcher records the mesh reference in `case.json`. The Riks command
+writes the normalized values directly to `Plate_Riks_trajectory.csv` at every
+archived state, including the initial state and any unloading.
+
+The convergence plot uses each mesh's own reference. The summary CSV
+includes `LPF_cr`, `max_recorded_LPF_over_LPF_cr` and `last_LPF_over_LPF_cr`.
+`change_pct` still compares the original peak factors between meshes.
+
+### Riks plot abscissas
+
+All displacement axes in individual and mesh comparison plots use the
+original thickness $t$ (`geometry.thickness_m`, called $h$ in the solver
+and in CSV suffixes). The columns with $a$ and $b$ as denominators remain
+available for strain and distortion comparisons.
+
+| Horizontal axis | CSV column | Definition |
+| --- | --- | --- |
+| Longitudinal shortening at AB | `shortening_AB_over_h` | $-u_B/t$ |
+| Mean longitudinal shortening | `mean_shortening_x_over_h` | $\overline{\Delta a}/t$ |
+| Transverse shortening at AD | `shortening_AD_over_h` | $-v_D/t$ |
+| Corner displacement in pure shear | `ux_D_over_h` | $u_D/t$ |
+| Maximum total deflection | `max_abs_w_over_h` | $\max\lvert w\rvert/t$ |
+
+The first panel uses the two longitudinal curves when $\sigma_{x,\mathrm{ref}}$
+is nonzero, transverse shortening for pure $y$ loading and corner displacement
+for pure shear. The second panel always shows the maximum total deflection.
+
 ### Longitudinal shortening in Riks
 
 `Plate_Riks_trajectory.csv` records both measures at every archived state.
@@ -239,9 +285,9 @@ loaded edge. Its virtual work is $P\,\delta\overline{\Delta a}$, where
 $P$ is the compressive force on one edge. This explains why the mean
 is useful for the load–shortening curve.
 
-For nonzero reference $\sigma_x$, the individual Riks figure overlays
-the AB ratio (solid) and the mean ratio (dashed). Pivot markers follow
-the AB curve. The mesh comparison retains the AB ratio. The transverse
+For nonzero reference $\sigma_x$, individual and mesh comparison plots
+overlay the AB ratio (solid) and the mean ratio (dashed). Pivot markers
+follow the AB curve in individual plots. The transverse
 corner measurement `shortening_AD_over_b` remains $-v_D/b$.
 These measurements are postprocessing only. They do not constrain the
 edges or enter the arc-length equation.

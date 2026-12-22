@@ -91,6 +91,13 @@ def inputs_for(p, stage, index, folder, tmp):
                     lba_med=os.path.relpath(med, folder), lba_med_sha256=digest(med))
     elif stage == "riks":
         case.update(riks_data(p))
+        # The reference is independent of the imperfection and material law.
+        lba = verified(p, "lba", index)
+        first = [float(m["load_factor"]) for m in read_csv(lba/"Plate_LBA_modes.csv")
+                 if m["positive_mode"] == "1"]
+        if len(first) != 1 or not math.isfinite(first[0]) or first[0] <= 0:
+            raise ValueError(f"Expected one positive LBA reference (positive_mode=1) in {lba}")
+        case["LPF_cr"] = first[0]
         case["modes"] = active_modes(p)
         if case["modes"]:
             imp = verified(p, "imperfection", index)
