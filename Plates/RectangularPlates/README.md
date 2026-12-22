@@ -48,18 +48,45 @@ Use MN, m and s. Stresses in MN/m² are numerically equal to MPa.
 Keep $b=0.254$ m, $h=0.00254$ m, $E=68948$ MPa and $\nu=0.30$.
 Set `geometry.a_m`, `boundary_conditions.y_max` and the three components of
 `reference_loading` as shown below. Set the other three edges to `S`.
-For VN2, $R=\sigma_{y,\mathrm{ref}}/\sigma_{x,\mathrm{ref}}$.
+For VN2, $R=\sigma_{y,\mathrm{ref}}/\sigma_{x,\mathrm{ref}}$. Enter the three
+reference stresses in the order `sigma_x_MPa`, `sigma_y_MPa`, `tau_xy_MPa`.
 
-| Example | `a_m` | `y_max` | `sigma_x_MPa` | `sigma_y_MPa` | `tau_xy_MPa` |
-| --- | ---: | :---: | ---: | ---: | ---: |
-| VN1 SSSS | 0.508 | S | -1 | 0 | 0 |
-| VN1 SSSF | 0.508 | F | -1 | 0 | 0 |
-| VN2 equal compression ($R=1$) | 0.254 | S | -1 | -1 | 0 |
-| VN2 uniaxial ($R=0$) | 0.254 | S | -1 | 0 | 0 |
-| VN2 mode crossing ($R=-3/7$) | 0.254 | S | -1 | 0.42857142857142855 | 0 |
-| VN2 compression and tension ($R=-1$) | 0.254 | S | -1 | 1 | 0 |
-| VN3 positive shear | 0.254 | S | 0 | 0 | 1 |
-| VN3 negative shear | 0.254 | S | 0 | 0 | -1 |
+```math
+\sigma_E=\frac{\pi^2 E}{12(1-\nu^2)}\left(\frac{h}{b}\right)^2
+\simeq 6.232\ \mathrm{MPa}
+```
+
+| Example | `a_m` | `y_max` | Reference stresses (MPa) | Thin-plate target | Expression | Critical stress (MPa) |
+| --- | ---: | :---: | --- | --- | --- | ---: |
+| VN1 SSSS | 0.508 | S | `(-1, 0, 0)` | $(2,1)$, $k=4$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -24.93 |
+| VN1 SSSF | 0.508 | F | `(-1, 0, 0)` | $m=1$, $k\simeq0.6681$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -4.163 |
+| VN2 $R=1$ | 0.254 | S | `(-1, -1, 0)` | $(1,1)$, $k=2$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -12.46 |
+| VN2 $R=0$ | 0.254 | S | `(-1, 0, 0)` | $(1,1)$, $k=4$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -24.93 |
+| VN2 $R=-3/7$ | 0.254 | S | `(-1, 0.4286, 0)` | $(1,1)$ and $(2,1)$, $k=7$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -43.62 |
+| VN2 $R=-1$ | 0.254 | S | `(-1, 1, 0)` | $(2,1)$, $k=25/3$ | $\sigma_{x,\mathrm{cr}}=-k\sigma_E$ | -51.93 |
+| VN3 positive shear | 0.254 | S | `(0, 0, 1)` | $k_s\simeq9.325$ | $\tau_{xy,\mathrm{cr}}=+k_s\sigma_E$ | +58.11 |
+| VN3 negative shear | 0.254 | S | `(0, 0, -1)` | $k_s\simeq9.325$ | $\tau_{xy,\mathrm{cr}}=-k_s\sigma_E$ | -58.11 |
+
+<details>
+<summary>VN2 mode crossing · Full precision for the JSON input</summary>
+
+The table rounds $3/7$ to 0.4286. Use this `reference_loading` object
+for the mode crossing at $R=-3/7$. Entering 0.4286 changes the load ratio slightly
+and leaves `reference_LPF` blank in the convergence CSV.
+
+```json
+{
+  "sigma_x_MPa": -1.0,
+  "sigma_y_MPa": 0.42857142857142855,
+  "tau_xy_MPa": 0.0
+}
+```
+
+</details>
+
+For VN2, $\sigma_{y,\mathrm{cr}}=R\,\sigma_{x,\mathrm{cr}}$. The
+[full LBA table](#theoretical-lba-results) gives all three signed stress
+components, the load factor and the critical forces.
 
 ### Reference stresses and edge loading
 
@@ -120,9 +147,6 @@ reference loads, its numerical value equals the critical magnitude in MPa
 of $\sigma_x$ for VN1 and VN2 or $\tau_{xy}$ for VN3.
 
 ```math
-\sigma_E=\frac{\pi^2 E}{12(1-\nu^2)}\left(\frac{h}{b}\right)^2
-\simeq 6.232\ \mathrm{MPa}
-\qquad
 k=\frac{\lvert\sigma_{x,\mathrm{cr}}\rvert}{\sigma_E}
 \qquad
 k_s=\frac{\lvert\tau_{xy,\mathrm{cr}}\rvert}{\sigma_E}
