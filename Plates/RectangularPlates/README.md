@@ -182,9 +182,7 @@ this mesh comparison uses the highest recorded LPF. The Riks summary reports
 the stresses at that increment and at the last increment separately.
 
 The trajectory CSV records the load factor, arc increment and accumulated
-arc length in metres. The shortening ratios are measured along AB and AD
-from corner displacements, $-u_B/a$ and $-v_D/b$. They can differ from
-edge averages when the edges curve in plane. The centre and quarter-point
+arc length in metres. The centre and quarter-point
 ordinates include the initial imperfection. Use the quarter point
 $(a/4,b/2)$ for mode (2,1) because the centre lies on its nodal line.
 The CSV also reports the maximum absolute total ordinate divided by thickness
@@ -198,6 +196,48 @@ negative directions. These intervals require refinement before interpreting a
 critical point. NONSYM omits inertia diagnostics. A maximum recorded load may
 simply be the last point. The convergence CSV also flags the first archived
 equivalent plastic strain above 1e-10.
+
+### Longitudinal shortening in Riks
+
+`Plate_Riks_trajectory.csv` records both measures at every archived state.
+Let $u(x,y)$ denote the displacement in the global $x$ direction at the
+original coordinates $(x,y)$. Shortening is positive in compression.
+
+| CSV column | Definition | Unit |
+| --- | --- | --- |
+| `shortening_AB_over_a` | $(u_A-u_B)/a=-u_B/a$ along the edge $y=0$ | dimensionless |
+| `mean_shortening_x_m` | Mean approach of the two edges $x=0$ and $x=a$ | m |
+| `mean_shortening_x_over_a` | Mean approach divided by the original length $a$ | dimensionless |
+
+The support at A fixes $u_A=0$. Other points on the left edge can move.
+The mean therefore uses displacements from **both** edges.
+
+```math
+\begin{array}{rl}
+\overline{\Delta a}&=\dfrac{1}{b}\displaystyle\int_0^b [u(0,y)-u(a,y)]\,dy\\[6pt]
+\overline{\Delta a}/a&=\dfrac{1}{ab}\displaystyle\int_0^b [u(0,y)-u(a,y)]\,dy
+\end{array}
+```
+
+On each edge, sort the nodes by the original $y$ coordinate. Each of the
+$n_y$ equal SEG3 elements has length $b/n_y$. Its end, middle and end
+displacements contribute to the edge mean with weights $(1,4,1)/(6n_y)$.
+This integrates the quadratic interpolation exactly. A shared end node
+contributes to both adjacent elements.
+
+For uniform approach the two ratios coincide. In postbuckling the edges
+can curve in plane, so the corner measurement can differ from the mean.
+For VN1, the uniform compressive line load has magnitude $P/b$ on each
+loaded edge. Its virtual work is $P\,\delta\overline{\Delta a}$, where
+$P$ is the compressive force on one edge. This explains why the mean
+is useful for the load–shortening curve.
+
+For nonzero reference $\sigma_x$, the individual Riks figure overlays
+the AB ratio (solid) and the mean ratio (dashed). Pivot markers follow
+the AB curve. The mesh comparison retains the AB ratio. The transverse
+corner measurement `shortening_AD_over_b` remains $-v_D/b$.
+These measurements are postprocessing only. They do not constrain the
+edges or enter the arc-length equation.
 
 ## Result folders and replacement
 
