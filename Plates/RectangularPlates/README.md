@@ -223,19 +223,32 @@ The dashed horizontal line at one marks the elastic bifurcation load of
 the perfect plate. The imperfect trajectory can cross this line without
 a change of stability. Pivot markers use the same normalized ordinate.
 
-Each new `Plate_Riks_trajectory.csv` includes both additional columns.
-For existing verified results, regenerate the figures to export a normalized
-copy beside each plot, for example `figures/M03_32x16_trajectory.csv`.
-This preserves the archived CSV and requires no solver run.
-
-```bash
-python3 run.py --stage figures --analysis riks --mesh-index 3
-python3 run.py --stage convergence --analysis riks
-```
+The launcher records the mesh reference in `case.json`. The Riks command
+writes the normalized values directly to `Plate_Riks_trajectory.csv` at every
+archived state, including the initial state and any unloading.
 
 The convergence plot uses each mesh's own reference. The summary CSV
 includes `LPF_cr`, `max_recorded_LPF_over_LPF_cr` and `last_LPF_over_LPF_cr`.
 `change_pct` still compares the original peak factors between meshes.
+
+### Riks plot abscissas
+
+All displacement axes in individual and mesh comparison plots use the
+original thickness $t$ (`geometry.thickness_m`, called $h$ in the solver
+and in CSV suffixes). The columns with $a$ and $b$ as denominators remain
+available for strain and distortion comparisons.
+
+| Horizontal axis | CSV column | Definition |
+| --- | --- | --- |
+| Longitudinal shortening at AB | `shortening_AB_over_h` | $-u_B/t$ |
+| Mean longitudinal shortening | `mean_shortening_x_over_h` | $\overline{\Delta a}/t$ |
+| Transverse shortening at AD | `shortening_AD_over_h` | $-v_D/t$ |
+| Corner displacement in pure shear | `ux_D_over_h` | $u_D/t$ |
+| Maximum total deflection | `max_abs_w_over_h` | $\max\lvert w\rvert/t$ |
+
+The first panel uses the two longitudinal curves when $\sigma_{x,\mathrm{ref}}$
+is nonzero, transverse shortening for pure $y$ loading and corner displacement
+for pure shear. The second panel always shows the maximum total deflection.
 
 ### Longitudinal shortening in Riks
 

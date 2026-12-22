@@ -29,6 +29,7 @@ material_model = str(p["material_model"])
 if material_model not in ("ELASTIC", "BILINEAR", "SMOOTH"):
     raise ValueError("Unknown material_model")
 a, b, h = (p["geometry"][k] for k in ("a_m", "b_m", "thickness_m"))
+lpf_cr = float(p["LPF_cr"])
 scale = float(r["arc_scale_factor"])
 total = float(r["total_arc_length_m"])
 max_steps = int(r["max_steps"])
@@ -230,21 +231,25 @@ for order, instant in zip(access["NUME_ORDRE"], access["INST"]):
         strains, _ = internal.getValuesWithDescription(["V1"], ["SHELL"])
         plastic = MPI.COMM_WORLD.allreduce(max(strains, default=0.), op=MPI.MAX)
     # Nominal applied stresses. Local stresses after redistribution are in MED.
-    rows.append((int(order), instant, arc-previous_arc, arc, eta,
+    rows.append((int(order), instant, arc-previous_arc, arc, eta, lpf_cr, eta/lpf_cr,
                  eta*sx, eta*sy, eta*txy,
                  -ux_b[key]/a, -uy_d[key]/b, ux_d[key]/b,
                  w_c, w_q, w_c/h, w_q/h, w_max/h, plastic,
-                 mean_shortening, mean_shortening/a))
+                 mean_shortening, mean_shortening/a,
+                 -ux_b[key]/h, mean_shortening/h, -uy_d[key]/h, ux_d[key]/h))
     previous_arc = arc
 if MPI.COMM_WORLD.Get_rank() == 0:
     with (root / "Plate_Riks_trajectory.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(("step_order", "pseudo_time", "arc_increment_m", "arc_length_m", "LPF",
+            "LPF_cr", "LPF_over_LPF_cr",
             "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa",
             "shortening_AB_over_a", "shortening_AD_over_b", "shear_AD",
             "w_centre_m", "w_quarter_m", "w_centre_over_h", "w_quarter_over_h",
             "max_abs_w_over_h", "max_eq_plastic_strain",
-            "mean_shortening_x_m", "mean_shortening_x_over_a"))
+            "mean_shortening_x_m", "mean_shortening_x_over_a",
+            "shortening_AB_over_h", "mean_shortening_x_over_h",
+            "shortening_AD_over_h", "ux_D_over_h"))
         writer.writerows(rows)
 
 # ----------------------------------------------------------------------

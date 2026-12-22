@@ -45,11 +45,11 @@ def trajectory(p, folder, rows, out):
     fig, axes = plt.subplots(1,2,figsize=(11,4.5))
     load = [float(r["LPF_over_LPF_cr"]) for r in rows]
     for ax, (key, label) in zip(axes, abscissas(p)):
-        compare = key == "shortening_AB_over_a"
+        compare = key == "shortening_AB_over_h"
         ax.plot([float(r[key]) for r in rows], load, lw=1.5,
                 label="Corners AB" if compare else None)
         if compare:
-            ax.plot([float(r["mean_shortening_x_over_a"]) for r in rows], load,
+            ax.plot([float(r["mean_shortening_x_over_h"]) for r in rows], load,
                     "--", color="tab:orange", lw=1.5, label="Edge mean")
         riks_axes(ax, label)
         if "negative_eigenvalues" in rows[0]:
@@ -72,15 +72,15 @@ def trajectory(p, folder, rows, out):
 def abscissas(p):
     q = p["reference_loading"]
     if q["sigma_x_MPa"]:
-        x = "shortening_AB_over_a", r"Longitudinal shortening $\Delta a/a$"
+        x = "shortening_AB_over_h", r"Longitudinal shortening $\Delta a/t$"
     elif q["sigma_y_MPa"]:
-        x = "shortening_AD_over_b", r"Shortening $-v_D/b$"
+        x = "shortening_AD_over_h", r"Shortening $-v_D/t$"
     else:
-        x = "shear_AD", r"Corner displacement $u_D/b$"
-    return (x, ("max_abs_w_over_h", r"Total $\max |w|/h$"))
+        x = "ux_D_over_h", r"Corner displacement $u_D/t$"
+    return (x, ("max_abs_w_over_h", r"Total $\max |w|/t$"))
 
 
-def report(p, which, folders, stage, trajectories=None):
+def report(p, which, folders, stage):
     out = folders[0].parent/stage
     out.mkdir(exist_ok=True)
     summary = []
@@ -90,7 +90,7 @@ def report(p, which, folders, stage, trajectories=None):
         fig, axes = plt.subplots(1,2,figsize=(11,4.5))
         for ax, (key, label) in zip(axes, abscissas(p)):
             riks_axes(ax, label)
-            if key == "shortening_AB_over_a":
+            if key == "shortening_AB_over_h":
                 ax.set_title("Corners AB (solid)     Edge mean (dashed)", fontsize=10)
     for folder in folders:
         mesh = json.loads((folder/"mesh.json").read_text())
@@ -111,8 +111,7 @@ def report(p, which, folders, stage, trajectories=None):
                 ax.set(xlabel="MED order",ylabel="Signed load factor",title=folder.name)
                 save(fig,out,folder.name+"_modes")
         else:
-            rows = (trajectories[folder] if trajectories is not None
-                    else read(folder,"Plate_Riks_trajectory.csv"))
+            rows = read(folder,"Plate_Riks_trajectory.csv")
             peak = max(rows, key=lambda r: float(r["LPF"]))
             value = float(peak["LPF"])
             brackets = transitions(rows)
@@ -135,8 +134,8 @@ def report(p, which, folders, stage, trajectories=None):
                 load = [float(r["LPF_over_LPF_cr"]) for r in rows]
                 for ax,(key,_) in zip(axes,abscissas(p)):
                     line, = ax.plot([float(r[key]) for r in rows], load, label=folder.name)
-                    if key == "shortening_AB_over_a":
-                        ax.plot([float(r["mean_shortening_x_over_a"]) for r in rows],
+                    if key == "shortening_AB_over_h":
+                        ax.plot([float(r["mean_shortening_x_over_h"]) for r in rows],
                                 load, "--", color=line.get_color())
         row["change_pct"] = 100*(value/previous-1) if previous else None
         previous = value

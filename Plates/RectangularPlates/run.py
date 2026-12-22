@@ -91,6 +91,13 @@ def inputs_for(p, stage, index, folder, tmp):
                     lba_med=os.path.relpath(med, folder), lba_med_sha256=digest(med))
     elif stage == "riks":
         case.update(riks_data(p))
+        # The reference is independent of the imperfection and material law.
+        lba = verified(p, "lba", index)
+        first = [float(m["load_factor"]) for m in read_csv(lba/"Plate_LBA_modes.csv")
+                 if m["positive_mode"] == "1"]
+        if len(first) != 1 or not math.isfinite(first[0]) or first[0] <= 0:
+            raise ValueError(f"Expected one positive LBA reference (positive_mode=1) in {lba}")
+        case["LPF_cr"] = first[0]
         case["modes"] = active_modes(p)
         if case["modes"]:
             imp = verified(p, "imperfection", index)
@@ -126,44 +133,13 @@ def verified(p, stage, index):
     return folder
 
 
-def critical_factor(p, index):
-    """Elastic reference for this exact mesh, independent of the imperfection."""
-    folder = verified(p, "lba", index)
-    modes = read_csv(folder/"Plate_LBA_modes.csv")
-    first = [float(m["load_factor"]) for m in modes if m["positive_mode"] == "1"]
-    if len(first) != 1 or not math.isfinite(first[0]) or first[0] <= 0:
-        raise ValueError(f"Expected one positive LBA reference (positive_mode=1) in {folder}")
-    return first[0]
-
-
-def normalized_trajectory(folder, critical):
-    """Keep the signed load history, including the initial state and unloading."""
-    rows = read_csv(folder/"Plate_Riks_trajectory.csv")
-    if not rows:
-        raise ValueError(f"Empty Riks trajectory in {folder}")
-    for row in rows:
-        row["LPF_cr"] = critical
-        row["LPF_over_LPF_cr"] = float(row["LPF"])/critical
-    return rows
-
-
-def write_trajectory(path, rows):
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def execute(tmp, p, stage, solver, inputs, critical):
+def execute(tmp, p, stage, solver, inputs):
     stem = STEMS[stage]
     with (tmp/(stem+".log")).open("w") as log:
         subprocess.run([solver, stem+".export"], cwd=tmp, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
-    if stage == "riks":
-        if p["riks"]["matrix_symmetry"] == "SYM":
-            add_pivot_columns(tmp, stem)
-        rows = normalized_trajectory(tmp, critical)
-        write_trajectory(tmp/"Plate_Riks_trajectory.csv", rows)
+    if stage == "riks" and p["riks"]["matrix_symmetry"] == "SYM":
+        add_pivot_columns(tmp, stem)
     sizes = {}
     for name in OUTPUTS[stage]+MED[stage]:
         size = (tmp/name).stat().st_size
@@ -246,10 +222,9 @@ def run_stage(p, stage, index, solver, prepare_only=False, force=False):
                 raise ValueError(f"Unmanaged target {target}")
             reason = "--force" if force else "changed inputs or damaged files"
             print("RECALCULATING", target.name, reason, flush=True)
-        critical = critical_factor(p, index) if stage == "riks" else None
         print("RUNNING", target.relative_to(ROOT), flush=True)
         try:
-            execute(tmp, p, stage, solver, inputs, critical)
+            execute(tmp, p, stage, solver, inputs)
         except Exception:
             failed = tmp.with_name("failed"+tmp.name)
             tmp.rename(failed)
@@ -284,22 +259,11 @@ def main():
             parser.error("Plotting does not run the solver")
         from plot_results import report
         which = args.analysis or ("lba" if args.stage=="convergence" else "riks")
-        folders = []
-        trajectories = {}
-        for i in indices:
-            if args.mesh_index is None and not location(ROOT,p,which,i).exists():
-                continue
-            folder = verified(p, which, i)
-            folders.append(folder)
-            if which == "riks":
-                # Also support previously archived CSVs without changing their checksums.
-                trajectories[folder] = normalized_trajectory(folder, critical_factor(p, i))
+        folders = [verified(p, which, i) for i in indices if
+                   args.mesh_index is not None or location(ROOT,p,which,i).exists()]
         if not folders:
             parser.error("No results for the selected analysis")
-        report(p, which, folders, args.stage, trajectories)
-        if args.stage == "figures":
-            for folder, rows in trajectories.items():
-                write_trajectory(folder.parent/"figures"/(folder.name+"_trajectory.csv"), rows)
+        report(p, which, folders, args.stage)
         return
     if args.analysis or (args.prepare_only and args.force):
         parser.error("Check --analysis, --force and --prepare-only")
