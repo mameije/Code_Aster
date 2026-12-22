@@ -84,6 +84,7 @@ def report(p, which, folders, stage):
             value = float(first["load_factor"])
             row.update(LPF=value, k=first["k"])
             row.update({key: first[key] for key in STRESSES})
+            row.update(Ncr_MN_m=first["Ncr_MN_m"], Pcr_MN=first["Pcr_MN"])
             row.update(reference_LPF=ref, difference_pct=100*(value/ref-1) if ref else None)
             if stage == "figures":
                 fig, ax = plt.subplots(figsize=(7,4))

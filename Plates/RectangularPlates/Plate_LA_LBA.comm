@@ -116,18 +116,24 @@ access = modes.getAccessParameters(False)
 pairs = sorted(zip(access["CHAR_CRIT"], access["NUME_ORDRE"]), key=lambda x: abs(x[0]))
 D = E*h**3/(12*(1-nu**2))
 sigma_e = math.pi**2*D/(b**2*h)
+# Use the same component for k and the critical load magnitudes.
+# VN1/VN2: normal on x faces. VN3: shear on x faces. Pure y: y faces.
+reference_stress = sx or txy or sy
+edge_length = b if sx or txy else p["geometry"]["a_m"]
 rows = []
 positive = 0
 for mu, order in pairs:
     factor = float(mu)
     if factor > 0.:
         positive += 1
-    # VN1 and VN2 use longitudinal stress. VN3 uses shear stress.
-    k = abs(factor*(sx or txy or sy))/sigma_e
+    critical_stress = abs(factor*reference_stress)
+    k = critical_stress/sigma_e
+    Ncr = critical_stress*h
+    Pcr = Ncr*edge_length
     rows.append((positive if factor > 0. else "", int(order), factor, k,
-                 factor*sx, factor*sy, factor*txy))
+                 factor*sx, factor*sy, factor*txy, Ncr, Pcr))
 write_csv("Plate_LBA_modes.csv", ("positive_mode", "NUME_ORDRE", "load_factor", "k",
-          "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa"), rows)
+          "sigma_x_MPa", "sigma_y_MPa", "tau_xy_MPa", "Ncr_MN_m", "Pcr_MN"), rows)
 IMPR_RESU(FORMAT="MED", PROC0="OUI", UNITE=81,
           RESU=_F(RESULTAT=modes, NOM_CHAM="DEPL"))
 FIN()

@@ -100,8 +100,8 @@ excitation = (
 )
 
 # Arc-length control: the native pseudo-time is scale * arc_length_m.
-# The same 5 by 5 stations are used on every mesh; the requested
-# arc length is a continuation parameter, not a point displacement.
+# TRANSL includes every corner and midside node. QUAD9 centres have
+# rotations only. The displacement norm depends on mesh density.
 failure = _F(EVENEMENT="ERREUR", ACTION="DECOUPE",
     SUBD_METHODE="MANUEL",
     SUBD_PAS=int(r["failure_subdivision_count"]),
@@ -156,7 +156,7 @@ result = STAT_NON_LINE(
     EXCIT=excitation,
     COMPORTEMENT=_F(GROUP_MA="SHELL", RELATION=relation,
         DEFORMATION="GROT_GDEP"),
-    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="PILOT_NODES",
+    PILOTAGE=_F(TYPE="LONG_ARC", GROUP_NO="TRANSL",
         NOM_CMP=("DX", "DY", "DZ"), COEF_MULT=scale,
         EVOL_PARA="SANS", SELECTION="ANGL_INCR_DEPL"),
     INCREMENT=_F(LIST_INST=instants),

@@ -70,6 +70,21 @@ $\sigma_E=\pi^2 E(h/b)^2/[12(1-\nu^2)]$. At the supplied VN1 dimensions a
 reference compression of 1 MPa gives 0.64516 kN on each loaded edge. The
 thin-plate critical force remains 16.08 kN.
 
+`Plate_LBA_modes.csv` reports two positive magnitudes for each mode.
+The convergence CSV uses the values for the first positive mode.
+`Ncr_MN_m` is the critical line load in MN/m and `Pcr_MN` is its integral
+over **one** loaded edge in MN. Both follow the component used for $k$.
+
+| Loading | $N_{\mathrm{cr}}$ | $P_{\mathrm{cr}}$ |
+| --- | --- | --- |
+| VN1, VN2 including biaxial loading | $h\lvert\sigma_{x,\mathrm{cr}}\rvert$ | $bN_{\mathrm{cr}}$ |
+| VN3, shear on the edge at $x=a$ | $h\lvert\tau_{xy,\mathrm{cr}}\rvert$ | $bN_{\mathrm{cr}}$ |
+| Pure $y$ loading | $h\lvert\sigma_{y,\mathrm{cr}}\rvert$ | $aN_{\mathrm{cr}}$ |
+
+For other combinations use the first nonzero reference component in the
+order $\sigma_x$, $\tau_{xy}$, $\sigma_y$. The three stress columns retain
+the signs of the complete load pattern.
+
 The convergence reference for VN3 is the 16 by 16 Ritz series. The two-term
 approximation gives 11.10 and the engineering expression gives 9.34. Compare
 both shear directions and inspect mode shapes in MED. At the VN2 crossing
@@ -150,8 +165,11 @@ or proof stress. The smooth model uses the proportional limit as first yield.
 Check sensitivity to `coque_ncou` when plastic zones develop through thickness.
 
 The initial arc settings are trial values. AUTO adapts the step. FIXED uses a
-uniform nominal step with failure subdivisions. The norm uses DX, DY and DZ at
-the same 25 points on every mesh. Arc length measures continuation progress.
+uniform nominal step with failure subdivisions. The norm uses DX, DY and DZ
+at every node with translations (`TRANSL`), including midside nodes and
+excluding rotation-only QUAD9 centres. M03 (32 by 16) uses 1,633 nodes.
+Arc length now depends on mesh density. A given arc length can reach
+different physical deflections on successive meshes.
 Compare curves at common **physical** displacements and check step sensitivity.
 
 The modal and trajectory CSVs report signed nominal stresses in
@@ -163,10 +181,14 @@ positive mode. `difference_pct` compares its LPF with the theoretical reference.
 this mesh comparison uses the highest recorded LPF. The Riks summary reports
 the stresses at that increment and at the last increment separately.
 
-The trajectory CSV also records the load factor, corner displacement
-ratios, total centre and quarter-point ordinates, maximum absolute transverse
-ordinate on translation nodes and peak accumulated equivalent plastic strain
-at integration points. The centre lies on a nodal line for mode (2,1).
+The trajectory CSV records the load factor, arc increment and accumulated
+arc length in metres. The shortening ratios are measured along AB and AD
+from corner displacements, $-u_B/a$ and $-v_D/b$. They can differ from
+edge averages when the edges curve in plane. The centre and quarter-point
+ordinates include the initial imperfection. Use the quarter point
+$(a/4,b/2)$ for mode (2,1) because the centre lies on its nodal line.
+The CSV also reports the maximum absolute total ordinate divided by thickness
+and peak accumulated equivalent plastic strain at integration points.
 MED includes displacement and bottom, middle and top stress fields.
 
 With SYM, [pivot_tracking.py](pivot_tracking.py) reads the French MUMPS messages

@@ -43,8 +43,6 @@ def generate_mesh(path: Path, p, index):
               "CENTRE": [node(nx, ny)], "QUARTER": [node(nx//2, ny)],
               "TRANSL": [node(i, j) for j in range(Y+1) for i in range(X+1)
                          if i%2 == 0 or j%2 == 0],
-              "PILOT_NODES": [node(i, j) for j in range(0, Y+1, Y//4)
-                              for i in range(0, X+1, X//4)],
               "INTERIOR": [node(i, j) for j in (ny//2, ny, 3*ny//2)
                            for i in (nx//2, nx, 3*nx//2)]}
     # Collect each restrained DOF only once, even at shared corners.
