@@ -172,6 +172,13 @@ Arc length now depends on mesh density. A given arc length can reach
 different physical deflections on successive meshes.
 Compare curves at common **physical** displacements and check step sensitivity.
 
+In AUTO, Code_Aster can finish normally at `max_steps` before reaching
+`total_arc_length_m`. The launcher reports the number of increments and
+the arc length reached. After the usual output checks, it saves the
+trajectory in the regular mesh folder for reuse, plots and mesh comparisons.
+For example, 50 converged increments give 51 CSV rows including the initial
+state. To calculate a longer path, increase `max_steps` and rerun Riks.
+
 The modal and trajectory CSVs report signed nominal stresses in
 `sigma_x_MPa`, `sigma_y_MPa` and `tau_xy_MPa`. The nonlinear values describe
 the applied load on the original section. Use MED to inspect local stress
