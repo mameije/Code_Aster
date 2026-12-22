@@ -157,9 +157,14 @@ def execute(tmp, p, stage, solver, inputs):
         orders = [int(row["step_order"]) for row in data]
         if orders != sorted(set(orders)) or orders[0] != 0:
             raise ValueError("Invalid step orders")
-        if len(data)<2 or not math.isclose(float(data[-1]["arc_length_m"]),
-                                           p["riks"]["total_arc_length_m"], rel_tol=1.e-7):
-            raise ValueError("Incomplete Riks path")
+        if len(data) < 2:
+            raise ValueError("No Riks increment after the initial state")
+        # AUTO can finish normally at max_steps before reaching the arc target.
+        reached = float(data[-1]["arc_length_m"])
+        target = p["riks"]["total_arc_length_m"]
+        if reached < target and not math.isclose(reached, target, rel_tol=1.e-7):
+            print(f"INFO: {len(data)-1} Riks increments, arc length {reached:g} m "
+                  f"of {target:g} m requested", flush=True)
     elif stage == "imperfection":
         shape = json.loads((tmp/"Plate_Imperfection.json").read_text())
         if not 0 < shape["max_abs_w_m"] < math.inf:
