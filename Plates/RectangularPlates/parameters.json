@@ -1,7 +1,7 @@
 {
   "units": "MN-m-s",
   "geometry": {
-    "a_m": 0.508,
+    "a_m": 0.254,
     "b_m": 0.254,
     "thickness_m": 0.00254
   },
@@ -9,12 +9,12 @@
     "x_min": "S",
     "x_max": "S",
     "y_min": "S",
-    "y_max": "F"
+    "y_max": "S"
   },
   "reference_loading": {
-    "sigma_x_MPa": -1.0,
+    "sigma_x_MPa": 0.0,
     "sigma_y_MPa": 0.0,
-    "tau_xy_MPa": 0.0
+    "tau_xy_MPa": 1.0
   },
   "material": {
     "E_MN_m2": 68948,
@@ -64,7 +64,7 @@
     "fixed_arc_step_m": 0.00001,
     "min_arc_step_m": 0.00001,
     "max_arc_step_m": 0.0005,
-    "max_steps": 25,
+    "max_steps": 50,
     "arc_scale_factor": 1,
     "fast_newton_iterations": 4,
     "step_increase_percent": 20,
